@@ -1,0 +1,23 @@
+# Direct dependencies, pinned. Target: Linux + NVIDIA driver for CUDA 12.x
+# (Kaggle/Colab T4 for development, rented A100/L40S for final runs).
+#
+# vllm 0.8.5.post1 itself pins torch 2.6.0 / torchvision 0.21.0 / torchaudio 2.6.0 /
+# xformers 0.0.29.post2, and torch 2.6.0 ships with triton 3.2.0. They are listed
+# explicitly so the versions are visible and checked by `python -m common.env_check`.
+#
+# INSTALL FROM requirements-gpu.lock.txt, not from this file. vLLM leaves packages such as
+# fastapi and starlette unpinned, so installing this file pulls releases far newer than
+# vLLM 0.8.5. The lock holds every package as of 2025-05-10. Rebuild it with:
+#   uv pip compile requirements-gpu.txt --python-version 3.11 --python-platform x86_64-manylinux_2_28 --exclude-newer 2025-05-10 -o requirements-gpu.lock.txt
+# `python -m common.env_check --freeze` records what is really installed on the GPU machine.
+vllm==0.8.5.post1
+torch==2.6.0
+torchvision==0.21.0
+torchaudio==2.6.0
+triton==3.2.0
+xformers==0.0.29.post2
+transformers==4.51.3
+huggingface_hub==0.30.2
+httpx==0.28.1
+nvidia-ml-py==12.560.30
+pytest==8.3.4

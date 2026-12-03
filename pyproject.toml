@@ -1,0 +1,13 @@
+[project]
+name = "specdec"
+version = "0.1.0"
+description = "Faster LLM inference: speculative decoding, adaptive draft tree, Triton kernels, quantized KV cache."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "gpu: test needs a CUDA GPU (skipped on CPU-only machines)",
+]

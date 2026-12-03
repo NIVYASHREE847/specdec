@@ -1,0 +1,32 @@
+{"id": 0, "category": "writing", "prompt": "Write a short blog post about a weekend trip to the mountains, with three practical travel tips."}
+{"id": 1, "category": "writing", "prompt": "Draft a polite email to a professor asking for an extension on a project deadline because of illness."}
+{"id": 2, "category": "writing", "prompt": "Write a product description for a reusable steel water bottle aimed at university students."}
+{"id": 3, "category": "writing", "prompt": "Compose a four-stanza poem about the first rain of the monsoon season."}
+{"id": 4, "category": "roleplay", "prompt": "You are a tour guide in an old city. Describe the main square to a group of first-time visitors."}
+{"id": 5, "category": "roleplay", "prompt": "Act as a job interviewer for a junior data scientist role and ask your first five questions with a short reason for each."}
+{"id": 6, "category": "roleplay", "prompt": "Pretend you are a chef explaining to a beginner how to make a simple vegetable curry."}
+{"id": 7, "category": "roleplay", "prompt": "You are a museum robot. Greet a group of school children and explain what a dinosaur fossil is."}
+{"id": 8, "category": "reasoning", "prompt": "A bat and a ball cost 1.10 dollars in total. The bat costs 1.00 dollar more than the ball. How much does the ball cost? Explain step by step."}
+{"id": 9, "category": "reasoning", "prompt": "If all bloops are razzies and some razzies are lazzies, can we conclude that some bloops are lazzies? Explain."}
+{"id": 10, "category": "reasoning", "prompt": "Three friends split a bill. Alice pays twice what Bob pays, and Carol pays 10 more than Bob. The bill is 90. How much does each pay?"}
+{"id": 11, "category": "reasoning", "prompt": "Explain why the sum of two odd numbers is always even, using a clear argument."}
+{"id": 12, "category": "math", "prompt": "Solve the equation 3x^2 - 12x + 9 = 0 and show each step."}
+{"id": 13, "category": "math", "prompt": "What is the derivative of f(x) = x^3 * sin(x)? Show the product rule step by step."}
+{"id": 14, "category": "math", "prompt": "A train travels 300 km in 2.5 hours. What is its average speed in m/s? Show the unit conversion."}
+{"id": 15, "category": "math", "prompt": "Compute the probability of getting exactly two heads in four fair coin tosses and explain the counting."}
+{"id": 16, "category": "coding", "prompt": "Write a Python function that returns the n-th Fibonacci number using iteration, with a docstring and two test cases."}
+{"id": 17, "category": "coding", "prompt": "Explain the difference between a list and a tuple in Python, with a short code example for each."}
+{"id": 18, "category": "coding", "prompt": "Write a SQL query that returns the top 5 customers by total order value from tables customers(id, name) and orders(id, customer_id, amount)."}
+{"id": 19, "category": "coding", "prompt": "Implement binary search in C++ and explain its time complexity."}
+{"id": 20, "category": "extraction", "prompt": "Extract all dates and amounts from this text as JSON: 'On 3 March 2024 we paid 1,200 rupees, and on 15 April 2024 we received 3,500 rupees.'"}
+{"id": 21, "category": "extraction", "prompt": "List the named entities (people, places, organisations) in: 'Sundar Pichai spoke at Stanford University about Google's new data centre in Hyderabad.'"}
+{"id": 22, "category": "extraction", "prompt": "Summarise the key points of this note in three bullets: 'Team meeting moved to Friday. Bring the budget sheet. The client demo is postponed to next month because of server upgrades.'"}
+{"id": 23, "category": "extraction", "prompt": "Convert this sentence into a table with columns item, quantity, price: 'We bought 3 pens at 10 each, 2 notebooks at 45 each and 1 bag at 600.'"}
+{"id": 24, "category": "stem", "prompt": "Explain how a transformer neural network uses self-attention, for a second-year engineering student."}
+{"id": 25, "category": "stem", "prompt": "Describe the difference between TCP and UDP and give one use case for each."}
+{"id": 26, "category": "stem", "prompt": "Why does the sky appear blue during the day and red at sunset? Explain the physics."}
+{"id": 27, "category": "stem", "prompt": "Explain what a GPU is and why it is faster than a CPU for training neural networks."}
+{"id": 28, "category": "humanities", "prompt": "Summarise the main causes of the First World War in one paragraph."}
+{"id": 29, "category": "humanities", "prompt": "Compare the economic ideas of Adam Smith and Karl Marx in a short essay."}
+{"id": 30, "category": "humanities", "prompt": "What were the main goals of the Non-Aligned Movement, and why did countries join it?"}
+{"id": 31, "category": "humanities", "prompt": "Discuss two arguments for and two arguments against a four-day working week."}

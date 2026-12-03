@@ -1,0 +1,12 @@
+# Laptop (CPU only, Windows/Linux/macOS). No vllm, no triton: they need a CUDA GPU.
+# Used for CPU unit tests on small random tensors and for logic checks.
+# Install into a virtualenv:
+#   python -m venv .venv && .venv\Scripts\activate   (Windows)
+#   pip install -r requirements-cpu.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0
+transformers==4.51.3
+huggingface_hub==0.30.2
+httpx==0.28.1
+nvidia-ml-py==12.560.30
+pytest==8.3.4
