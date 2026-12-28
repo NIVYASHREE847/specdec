@@ -1,6 +1,7 @@
 """Run commands on a Kaggle T4 with the CURRENT local code (no git push needed).
 
     python kaggle_jobs/submit.py phase3-6 "-m pytest tests" "-m reference.compare"
+    python kaggle_jobs/submit.py --hours 6 train "-m draft_head.train"      # time limit, default 2
 
 Each command is passed to the pinned Python 3.11 environment. The source is packed inside
 the private job. Results land in /kaggle/working/out; fetch them with:
@@ -58,9 +59,12 @@ sys.exit(1 if failed else 0)
 
 
 def main():
-    name, cmds = sys.argv[1], sys.argv[2:]
-    if not cmds:
+    args, hours = sys.argv[1:], 2.0
+    if args[:1] == ["--hours"]:
+        hours, args = float(args[1]), args[2:]
+    if len(args) < 2 or not 0 < hours <= 9:
         sys.exit(__doc__)
+    name, cmds = args[0], args[1:]
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for rel in source_files():
@@ -73,7 +77,7 @@ def main():
             "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True,
             "dataset_sources": [], "competition_sources": [], "kernel_sources": []}))
         print(f"packed {len(data) // 1024} KB")
-        sys.exit(subprocess.run(["kaggle", "kernels", "push", "-p", d, "--accelerator", "NvidiaTeslaT4", "-t", "7200"]).returncode)
+        sys.exit(subprocess.run(["kaggle", "kernels", "push", "-p", d, "--accelerator", "NvidiaTeslaT4", "-t", str(int(hours * 3600))]).returncode)
 
 
 if __name__ == "__main__":

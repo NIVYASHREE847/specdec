@@ -13,9 +13,9 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | Phase | Content | State |
 |---|---|---|
 | 1 | Repo skeleton, pinned requirements, environment check | checked on a T4 |
-| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | first T4 run failed on the model download; no speed results yet |
+| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | measured on a T4, see below |
 | 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
-| 4 | Draft head: data, training, evaluation, export | CPU tests pass; not trained yet |
+| 4 | Draft head: data, training, evaluation, export | short T4 test run and resume work (5.4 GiB peak); full training not finished |
 | 5 | Adaptive draft tree and tree mask | CPU tests pass; needs the trained head |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4; not benchmarked yet |
 | 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
@@ -23,6 +23,16 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 
 Not written yet: training the head on the quantized cache, and the
 MT-Bench / HumanEval / GSM8K speed runs.
+
+### Phase 2 result: plain vLLM 0.8.5 (Tesla T4, FP16, Qwen2.5-1.5B, median of 5 runs)
+
+| batch size | TTFT ms | TPOT ms | tok/s per request | total tok/s | peak GPU memory | KV cache used |
+|---|---|---|---|---|---|---|
+| 1 | 49.8 | 15.89 | 62.4 | 62.4 | 12263 MB | 0.1 % |
+| 4 | 96.5 | 16.65 | 59.0 | 235.9 | 12267 MB | 0.4 % |
+| 16 | 248.8 | 20.06 | 47.8 | 763.5 | 12955 MB | 1.7 % |
+
+Peak memory is mostly vLLM's own reservation (`--gpu-memory-utilization 0.85`).
 
 ### Phase 3 result (Tesla T4, FP16, batch size 1, median of 5 runs)
 
