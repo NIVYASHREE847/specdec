@@ -148,6 +148,8 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", type=int, default=16)
     ap.add_argument("--threshold", type=float, default=0.05)
     ap.add_argument("--max-depth", type=int, default=8)
+    ap.add_argument("--attention", choices=["sdpa", "kernel"], default="kernel", help="kernel = our Triton kernel")
+    ap.add_argument("--kv", choices=["fp16", "int4"], default="fp16", help="int4 is lossy")
     args = ap.parse_args(argv)
 
     import uvicorn
@@ -159,7 +161,8 @@ def main(argv=None) -> int:
     dtype = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
     target = AutoModelForCausalLM.from_pretrained(name, torch_dtype=dtype, attn_implementation="sdpa").cuda().eval()
     app = create_app(target, load_head(args.head, "cuda", dtype), AutoTokenizer.from_pretrained(name), name,
-                     adaptive=True, budget=args.budget, threshold=args.threshold, max_depth=args.max_depth)
+                     adaptive=True, budget=args.budget, threshold=args.threshold, max_depth=args.max_depth,
+                     attention=args.attention, kv=args.kv)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 

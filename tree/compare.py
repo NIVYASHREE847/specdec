@@ -44,14 +44,15 @@ def main(argv=None):
     plain = [generate_plain(target, p, args.max_tokens, eos_ids=eos) for p in prompts]
     rows = []
     for budget in args.budgets:
-        for method in ("chain", "fixed", "adaptive"):
+        for method, attention, kv in (("chain", "sdpa", "fp16"), ("fixed", "sdpa", "fp16"), ("adaptive", "sdpa", "fp16"),
+                                      ("adaptive", "kernel", "fp16"), ("adaptive", "kernel", "int4")):
             def run(p):
                 if method == "chain":
                     return generate_with_head(target, head, p, args.max_tokens, k=budget, eos_ids=eos)
                 return generate_with_tree(target, head, p, args.max_tokens, budget=budget,
                                           widths=args.widths, adaptive=method == "adaptive",
                                           threshold=args.threshold, max_depth=budget,
-                                          depth_cap=budget, eos_ids=eos)
+                                          depth_cap=budget, eos_ids=eos, attention=attention, kv=kv)
 
             for _ in range(2):
                 timed(run, prompts, "cuda")
@@ -63,7 +64,7 @@ def main(argv=None):
                     pos = first_difference(plain[i].tolist(), out.tolist())
                     same += pos is None
                     if pos is not None:
-                        print(f"{method} budget={budget} prompt={i} differs at {pos}; "
+                        print(f"{method}/{attention}/{kv} budget={budget} prompt={i} differs at {pos}; "
                               f"top-2 gap={top2_gap(target, prompts[i], plain[i], pos):.6g}")
                     # Exclude the shared first token/prefill; account for accepted EOS.
                     produced += max(0, len(out) - 1)
@@ -71,7 +72,7 @@ def main(argv=None):
                     drafted += sum(st.drafted)
             row = dict(timestamp_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                        gpu_name=torch.cuda.get_device_name(), dtype=str(dtype), target=ck["target"],
-                       head=str(args.head), method=method, budget=budget, widths=str(args.widths),
+                       head=str(args.head), method=method, attention=attention, kv=kv, budget=budget, widths=str(args.widths),
                        threshold=args.threshold, prompts=len(prompts), max_tokens=args.max_tokens,
                        warmup_runs=2, runs=5, tau=produced / steps if steps else 0,
                        average_nodes=drafted / steps if steps else 0,

@@ -1,10 +1,12 @@
 """One-pass tree verification and exact accepted-path cache compaction."""
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 import torch
 from transformers import DynamicCache
 
 from draft_head.model import crop_past
+from integration.attention import QuantCache, kernel_attention
 from tree.build import build_tree
 from tree.masks import attention_mask, position_ids
 
@@ -61,11 +63,14 @@ def walk_tree(nodes, logits, eos_ids=()):
 @torch.inference_mode()
 def generate_with_tree(target, head, input_ids, max_new_tokens, *, budget=16,
                        widths=(4, 2, 2, 1), adaptive=False, threshold=0.05,
-                       max_depth=4, depth_cap=16, eos_ids=(), on_step=None):
+                       max_depth=4, depth_cap=16, eos_ids=(), on_step=None,
+                       attention="sdpa", kv="fp16"):
     """Greedy batch-one decoding; depth reserves room for the target bonus token.
 
     on_step(new_tokens, accepted, rejected_tokens) is called after the prefill and after
     every step, for streaming. If it returns False, generation stops early.
+    attention: "sdpa" (PyTorch) or "kernel" (our Triton kernel) for the verification pass.
+    kv: "fp16", or "int4" to store old tokens in 4 bits (lossy; needs attention="kernel").
     """
     if input_ids.ndim != 1 or len(input_ids) == 0 or max_new_tokens < 0:
         raise ValueError("need a nonempty 1-D prompt and nonnegative token limit")
@@ -73,13 +78,18 @@ def generate_with_tree(target, head, input_ids, max_new_tokens, *, budget=16,
         raise ValueError("invalid tree limits")
     if any(w < 1 for w in widths):
         raise ValueError("widths must be positive")
+    if attention not in ("sdpa", "kernel") or kv not in ("fp16", "int4") or (kv == "int4" and attention != "kernel"):
+        raise ValueError("attention is sdpa or kernel, kv is fp16 or int4, and int4 needs the kernel")
     stats = TreeStats()
     if max_new_tokens == 0:
         return input_ids[:0], stats
     base_model, lm_head, embed = target.model, target.lm_head, target.get_input_embeddings()
     hd, device = next(head.parameters()).dtype, input_ids.device
-    cache, eos = DynamicCache(), set(eos_ids)
+    cache, eos = QuantCache() if kv == "int4" else DynamicCache(), set(eos_ids)
+    backend = kernel_attention if attention == "kernel" else nullcontext
     h = base_model(input_ids=input_ids[None], past_key_values=cache, use_cache=True).last_hidden_state
+    if kv == "int4":
+        cache.compress()
     seq = torch.cat([input_ids, lm_head(h[:, -1:])[0].argmax(-1)])
     feats, past, seen = h, None, 0
     end = len(input_ids) + max_new_tokens
@@ -99,10 +109,11 @@ def generate_with_tree(target, head, input_ids, max_new_tokens, *, budget=16,
         feed = torch.cat([seq[-1:], seq.new_tensor([n.token for n in nodes])])
         parents = [-1] + [n.parent + 1 for n in nodes]
         depths = [0] + [n.depth for n in nodes]
-        h = base_model(input_ids=feed[None], past_key_values=cache, use_cache=True,
-                       attention_mask=attention_mask(parents, base - 1, h.dtype, device),
-                       position_ids=position_ids(depths, base - 1, device),
-                       cache_position=torch.arange(base - 1, base - 1 + len(feed), device=device)).last_hidden_state
+        with backend(target):
+            h = base_model(input_ids=feed[None], past_key_values=cache, use_cache=True,
+                           attention_mask=attention_mask(parents, base - 1, h.dtype, device),
+                           position_ids=position_ids(depths, base - 1, device),
+                           cache_position=torch.arange(base - 1, base - 1 + len(feed), device=device)).last_hidden_state
         path, tokens = walk_tree(nodes, lm_head(h)[0], eos)
         stats.target_calls += 1
         stats.accepted.append(len(path))
@@ -112,7 +123,9 @@ def generate_with_tree(target, head, input_ids, max_new_tokens, *, budget=16,
         stats.paths.append(path)
         stats.produced.append(len(tokens))
         seq = torch.cat([seq, seq.new_tensor(tokens)])
-        gather_path(cache, base, path)
+        gather_path(cache, base - getattr(cache, "offset", 0), path)
+        if kv == "int4":
+            cache.compress()
         feats = h[:, [0] + [i + 1 for i in path]]
         past = crop_past(past, seen)
         if on_step:

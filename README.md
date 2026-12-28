@@ -17,7 +17,7 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
 | 4 | Draft head: data, training, evaluation, export | short T4 test run and resume work (5.4 GiB peak); full training not finished |
 | 5 | Adaptive draft tree and tree mask | CPU tests pass; needs the trained head |
-| 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4; not benchmarked yet |
+| 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
 | 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
@@ -33,6 +33,24 @@ MT-Bench / HumanEval / GSM8K speed runs.
 | 16 | 248.8 | 20.06 | 47.8 | 763.5 | 12955 MB | 1.7 % |
 
 Peak memory is mostly vLLM's own reservation (`--gpu-memory-utilization 0.85`).
+
+### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
+
+| batch size | cached tokens | PyTorch FP16 | Triton FP16 | PyTorch INT4 | Triton INT4 |
+|---|---|---|---|---|---|
+| 1 | 512 | 0.16 | 0.09 | 0.49 | 0.10 |
+| 1 | 2048 | 0.44 | 0.18 | 0.70 | 0.14 |
+| 1 | 8192 | 1.01 | 0.38 | 1.84 | 0.51 |
+| 4 | 512 | 0.17 | 0.10 | 0.50 | 0.10 |
+| 4 | 2048 | 0.62 | 0.24 | 1.38 | 0.30 |
+| 4 | 8192 | 2.87 | 0.80 | 5.91 | 1.14 |
+| 16 | 512 | 0.68 | 0.20 | 1.37 | 0.24 |
+| 16 | 2048 | 2.50 | 0.59 | 5.39 | 0.79 |
+| 16 | 8192 | 11.52 | 2.17 | 23.83 | 3.04 |
+
+Random inputs with Qwen2.5-1.5B shapes. These are single attention calls, not end-to-end speed.
+The INT4 cache is 2.7x to 3.6x smaller than FP16. In most cases Triton INT4 is slower than Triton
+FP16 (up to 1.4x), because it also has to unpack the numbers.
 
 ### Phase 3 result (Tesla T4, FP16, batch size 1, median of 5 runs)
 
@@ -59,7 +77,7 @@ reference/     specdec.py (greedy + sampling), compare.py (T4 comparison with pl
 draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench)
 tree/          build.py (adaptive tree), masks.py, generate.py, compare.py (chain vs fixed vs adaptive)
 kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton), bench.py
-integration/   export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)
+integration/   attention.py (Triton kernel + INT4 cache inside the model), export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)
 demo/ docker/  gateway and split-screen page; Compose, Prometheus, Grafana
 kaggle_jobs/   submit.py (run the local code as a private Kaggle T4 job)
 ```
