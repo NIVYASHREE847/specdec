@@ -14,6 +14,7 @@ import csv
 import math
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
 
@@ -23,9 +24,10 @@ from common import hub
 from draft_head.data import batches
 from draft_head.loss import head_loss
 from draft_head.model import DraftHead, HeadConfig
+from integration.attention import int4_history
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-RUN_SETTINGS = ("target", "examples", "batch_size", "max_len", "lr", "noise", "start")  # fixed for a whole run
+RUN_SETTINGS = ("target", "examples", "batch_size", "max_len", "lr", "noise", "start", "kv")  # fixed for a whole run
 
 
 def lr_at(step: int, total: int, peak: float, warmup: int) -> float:
@@ -40,6 +42,8 @@ def main(argv=None) -> int:
     ap.add_argument("--target", default="Qwen/Qwen2.5-1.5B-Instruct")
     ap.add_argument("--examples", type=int, default=50_000)
     ap.add_argument("--start", type=int, default=0, help="first example; --examples is the index to stop at")
+    ap.add_argument("--kv", choices=["fp16", "int4"], default="fp16",
+                    help="int4: co-train, the target reads its old tokens from an INT4 cache")
     ap.add_argument("--init", type=Path, help="start a new run from the weights of this head")
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--max-len", type=int, default=512)
@@ -63,7 +67,7 @@ def main(argv=None) -> int:
     ck = None
     if args.resume:  # a resumed run must continue with the settings it started with
         ck = torch.load(last, map_location="cpu", weights_only=True)
-        ck["settings"].setdefault("start", 0)  # checkpoints from before --start existed
+        ck["settings"] = {"start": 0, "kv": "fp16", **ck["settings"]}  # older checkpoints lack these
         for k in RUN_SETTINGS:
             if getattr(args, k) != ck["settings"][k]:
                 print(f"resume: using saved {k}={ck['settings'][k]} instead of {getattr(args, k)}")
@@ -114,7 +118,8 @@ def main(argv=None) -> int:
             log.writerow(["step", "example", "ce", "l1", "top1", "lr", "minutes"])
         for idx, (ids, att, mask) in batches(tok, args.batch_size, args.max_len, idx, args.examples):
             ids, att, mask = ids.to(dev), att.to(dev), mask.to(dev)
-            with torch.no_grad():
+            view = int4_history(target, mask.int().argmax(1) + 1) if args.kv == "int4" else nullcontext()
+            with torch.no_grad(), view:
                 hidden = target.model(ids, attention_mask=att).last_hidden_state
             for g in opt.param_groups:
                 g["lr"] = lr_at(step, total, args.lr, 200)

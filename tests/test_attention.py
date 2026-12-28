@@ -94,3 +94,31 @@ def test_model_is_restored_after_an_error(parts):
 def test_int4_without_kernel_is_rejected(parts):
     with pytest.raises(ValueError, match="int4 needs"):
         generate_with_tree(*parts, prompt(3), 5, kv="int4")
+
+
+@pytest.mark.parametrize("plen", [5, 64, 150])
+def test_int4_training_pass_equals_decoding_with_the_int4_cache(parts, plen):
+    """Co-training is only useful if the head sees the same features in training and in use."""
+    from tree.masks import attention_mask
+
+    target, T = parts[0], 270
+    ids = prompt(T)
+    with torch.no_grad():
+        cache = attention.QuantCache()
+        steps = [target.model(ids[None, :plen], past_key_values=cache, use_cache=True).last_hidden_state]
+        cache.compress()
+        for t in range(plen, T):
+            with attention.kernel_attention(target):
+                steps.append(target.model(ids[None, t:t + 1], past_key_values=cache, use_cache=True,
+                                          attention_mask=attention_mask([-1], t, torch.float64, "cpu"),
+                                          position_ids=torch.tensor([[t]]), cache_position=torch.tensor([t])).last_hidden_state)
+            cache.compress()
+        want = torch.cat(steps, 1)
+        padded = torch.stack([torch.cat([ids, ids[:30]]), prompt(T + 30, 9)])  # right padding and a second text
+        before = target.config._attn_implementation
+        with attention.int4_history(target, torch.tensor([plen, 20])):
+            got = target.model(padded).last_hidden_state[:1, :T]
+        plain = target.model(ids[None]).last_hidden_state
+    assert cache.offset > 0 and target.config._attn_implementation == before
+    torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-5)
+    assert (plain[:, plen:] - want[:, plen:]).abs().max() > 1e-3  # INT4 really changes the features

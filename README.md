@@ -21,8 +21,8 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
-Not written yet: training the head on the quantized cache, and the
-MT-Bench / HumanEval / GSM8K speed runs.
+Co-training on the INT4 cache (`draft_head.train --kv int4`) is written and CPU-tested, not trained yet.
+Not written yet: the MT-Bench / HumanEval / GSM8K speed runs.
 
 ### Phase 2 result: plain vLLM 0.8.5 (Tesla T4, FP16, Qwen2.5-1.5B, median of 5 runs)
 
@@ -57,7 +57,15 @@ Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`)
 - Outputs of 4 to 7 of the 8 prompts match plain decoding. In the tree runs, each differing
   output first differs where the top two FP16 logits are at most 0.016 apart (0.031 in the
   80-prompt chain runs), so rounding is the likely cause.
-- The training loss was still falling when the examples ran out (`head_train_log_v1.csv`). `draft_head/diagnose.py` measures where acceptance is lost.
+- Why drafts are rejected (`head_diagnosis.csv`): with true features the head picks the target's token
+  58 % of the time on unseen UltraChat text and 53 % on MT-Bench answers. In real drafting the rate is
+  49 % for the first draft, then 36 %, 29 %, 28 % and 22 %. FP32 and FP16 heads give the same rates.
+- Tree settings, tuned on MT-Bench prompts 40-47 at budget 16 (`tree_tuning.csv`): the adaptive tree with
+  threshold 0.02 and depth 3 reaches 47.5 tok/s and tau 2.34, the fixed tree 44.8 and 2.25. This was the
+  best of five settings on 8 prompts, so it still has to be confirmed on other prompts.
+- Triton kernel inside the decoder (`tree.csv`): 41.5 tok/s against 42.0 with PyTorch attention at budget 16,
+  so no gain with short texts. With the INT4 cache: 40.1 tok/s, tau 2.08, 2 of 8 outputs identical.
+- The training loss was still falling when the examples ran out (`head_train_log_v1.csv`).
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 

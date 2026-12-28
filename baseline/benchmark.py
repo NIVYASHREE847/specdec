@@ -167,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     serve.add_serve_args(ap)
     ap.add_argument("--launch-server", action="store_true", help="start vLLM here and stop it at the end")
+    ap.add_argument("--speculative-config", help="JSON passed to the vLLM server; needs --launch-server")
     ap.add_argument("--server-timeout", type=float, default=900)
     ap.add_argument("--label", default="vllm-baseline")
     ap.add_argument("--batch-sizes", type=int, nargs="+", default=[1, 4, 16])
@@ -179,12 +180,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs-out", type=Path, default=RESULTS_DIR / "baseline_runs.csv")
     ap.add_argument("--push-to-hub", action="store_true", help="upload bench/results to SPECDEC_HUB_REPO")
     args = ap.parse_args(argv)
+    if args.speculative_config and not args.launch_server:
+        ap.error("--speculative-config needs --launch-server")
 
     url = serve.base_url(args.port)
     proc = None
     try:
         if args.launch_server:
-            proc = serve.start(serve.config_from_args(args, []), timeout=args.server_timeout)
+            proc = serve.start(serve.config_from_args(
+                args, ["--speculative-config", args.speculative_config] if args.speculative_config else []), timeout=args.server_timeout)
         elif not serve.is_healthy(url):
             print(f"ERROR: no healthy server at {url}. Start one with `python -m baseline.serve start` "
                   f"or pass --launch-server.")

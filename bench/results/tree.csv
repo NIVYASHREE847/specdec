@@ -1,0 +1,12 @@
+timestamp_utc,gpu_name,dtype,target,head,method,attention,kv,budget,widths,max_depth,threshold,first_prompt,prompts,max_tokens,warmup_runs,runs,tau,average_nodes,tokens_s,identical_outputs
+2026-12-28T22:03:27Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,plain,sdpa,fp16,0,"[4, 2, 2, 1]",8,0.05,0,8,128,2,5,1.0,0.0,33.54,40/40
+2026-12-28T22:07:27Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,chain,sdpa,fp16,8,"[4, 2, 2, 1]",8,0.05,0,8,128,2,5,1.827,7.758,29.58,25/40
+2026-12-28T22:09:54Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fixed,sdpa,fp16,8,"[4, 2, 2, 1]",8,0.05,0,8,128,2,5,2.143,7.914,48.128,20/40
+2026-12-28T22:12:42Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,sdpa,fp16,8,"[4, 2, 2, 1]",8,0.05,0,8,128,2,5,2.085,4.821,42.36,20/40
+2026-12-28T22:15:35Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,kernel,fp16,8,"[4, 2, 2, 1]",8,0.05,0,8,128,2,5,2.126,4.889,41.605,30/40
+2026-12-28T22:18:34Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,kernel,int4,8,"[4, 2, 2, 1]",8,0.05,0,8,128,2,5,2.072,4.878,40.097,10/40
+2026-12-28T22:24:37Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,chain,sdpa,fp16,16,"[4, 2, 2, 1]",16,0.05,0,8,128,2,5,1.81,15.072,19.513,25/40
+2026-12-28T22:27:13Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fixed,sdpa,fp16,16,"[4, 2, 2, 1]",16,0.05,0,8,128,2,5,2.291,15.872,45.196,35/40
+2026-12-28T22:30:02Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,sdpa,fp16,16,"[4, 2, 2, 1]",16,0.05,0,8,128,2,5,2.094,4.898,42.017,20/40
+2026-12-28T22:32:53Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,kernel,fp16,16,"[4, 2, 2, 1]",16,0.05,0,8,128,2,5,2.126,4.97,41.49,25/40
+2026-12-28T22:35:50Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,kernel,int4,16,"[4, 2, 2, 1]",16,0.05,0,8,128,2,5,2.077,4.985,40.063,10/40
