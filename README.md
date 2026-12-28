@@ -21,7 +21,7 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
-Not written yet: training the head on the quantized cache, kernel benchmarks, and the
+Not written yet: training the head on the quantized cache, and the
 MT-Bench / HumanEval / GSM8K speed runs.
 
 ### Phase 3 result (Tesla T4, FP16, batch size 1, median of 5 runs)
@@ -48,7 +48,7 @@ tests/         CPU-only unit tests + fake OpenAI server for an end-to-end benchm
 reference/     specdec.py (greedy + sampling), compare.py (T4 comparison with plain PyTorch)
 draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench)
 tree/          build.py (adaptive tree), masks.py, generate.py, compare.py (chain vs fixed vs adaptive)
-kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton)
+kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton), bench.py
 integration/   export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)
 demo/ docker/  gateway and split-screen page; Compose, Prometheus, Grafana
 kaggle_jobs/   submit.py (run the local code as a private Kaggle T4 job)
