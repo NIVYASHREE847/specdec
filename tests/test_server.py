@@ -104,3 +104,17 @@ def test_disconnect_stops_generation_and_frees_the_gpu(parts, monkeypatch):
         chunks = [c async for c in (await route.endpoint(SimpleNamespace(**{**req.model_dump(), "max_tokens": 3}))).body_iterator]
         assert chunks[-1] == "data: [DONE]\n\n"
     asyncio.run(asyncio.wait_for(go(), 30))
+
+
+def test_client_that_stops_reading_does_not_block_others(parts):
+    async def go():
+        app = server.create_app(*parts, ByteTok(), "m", adaptive=True, budget=4)
+        chat = next(r for r in app.routes if getattr(r, "path", "") == "/v1/chat/completions").endpoint
+        req = server.ChatRequest(model="m", messages=[{"role": "user", "content": "x"}], max_tokens=20, stream=True, ignore_eos=True)
+        stalled = (await chat(req)).body_iterator
+        for _ in range(2):  # generation has started, then the client stops reading
+            await stalled.__anext__()
+        other = [c async for c in (await chat(req)).body_iterator]
+        assert other[-1] == "data: [DONE]\n\n"
+        assert [c async for c in stalled][-1] == "data: [DONE]\n\n"  # and the slow client still gets everything
+    asyncio.run(asyncio.wait_for(go(), 20))

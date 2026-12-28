@@ -104,30 +104,36 @@ def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, **
                 except Exception as e:  # goes to the client as an error event, never hidden
                     send(e)
 
-            async with gpu:
-                worker = asyncio.create_task(asyncio.to_thread(work))
-                try:
-                    detok, count = Detokenizer(tok), 0
-                    while not isinstance(item := await queue.get(), int):
-                        if isinstance(item, Exception):
-                            yield "data: " + json.dumps({"error": {"message": f"{type(item).__name__}: {item}"}}) + "\n\n"
-                            return
-                        tokens, accepted, rejected = item
-                        count += len(tokens)
-                        last = count >= req.max_tokens
-                        parts = [{"text": detok.push(t, t in eos or (last and i == len(tokens) - 1)), "accepted": i < accepted}
-                                 for i, t in enumerate(tokens)]
-                        delta = {"content": "".join(p["text"] for p in parts), "specdec": parts,
-                                 "rejected": [tok.decode([t]) for t in rejected]}
-                        yield sse([{"index": 0, "delta": delta, "finish_reason": None}])
-                    reason = "length" if req.ignore_eos or detok.ids[-1] not in eos else "stop"
-                    yield sse([{"index": 0, "delta": {}, "finish_reason": reason}])
-                    yield sse([], usage={"prompt_tokens": len(ids), "completion_tokens": item, "total_tokens": len(ids) + item})
-                    yield "data: [DONE]\n\n"
-                finally:  # also runs when the browser disconnects
-                    cancelled.set()
-                    with anyio.CancelScope(shield=True):  # keep the lock until the GPU work has really stopped
-                        await worker
+            async def run():
+                # The lock covers GPU work only. Sending happens outside it, so a client that
+                # stops reading cannot block the others. The queue is bounded by max_tokens.
+                async with gpu:
+                    if not cancelled.is_set():
+                        await asyncio.to_thread(work)
+
+            job = asyncio.create_task(run())
+            try:
+                detok, count = Detokenizer(tok), 0
+                while not isinstance(item := await queue.get(), int):
+                    if isinstance(item, Exception):
+                        yield "data: " + json.dumps({"error": {"message": f"{type(item).__name__}: {item}"}}) + "\n\n"
+                        return
+                    tokens, accepted, rejected = item
+                    count += len(tokens)
+                    last = count >= req.max_tokens
+                    parts = [{"text": detok.push(t, t in eos or (last and i == len(tokens) - 1)), "accepted": i < accepted}
+                             for i, t in enumerate(tokens)]
+                    delta = {"content": "".join(p["text"] for p in parts), "specdec": parts,
+                             "rejected": [tok.decode([t]) for t in rejected]}
+                    yield sse([{"index": 0, "delta": delta, "finish_reason": None}])
+                reason = "length" if req.ignore_eos or detok.ids[-1] not in eos else "stop"
+                yield sse([{"index": 0, "delta": {}, "finish_reason": reason}])
+                yield sse([], usage={"prompt_tokens": len(ids), "completion_tokens": item, "total_tokens": len(ids) + item})
+                yield "data: [DONE]\n\n"
+            finally:  # also runs when the browser disconnects
+                cancelled.set()
+                with anyio.CancelScope(shield=True):  # `run` frees the lock once the GPU work has really stopped
+                    await job
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 

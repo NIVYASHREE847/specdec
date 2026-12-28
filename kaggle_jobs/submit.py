@@ -13,11 +13,23 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from fnmatch import fnmatch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 USER = "niviivin"
-SKIP = {".git", ".venv", ".pytest_cache", "__pycache__", "logs", "checkpoints", "data", "kaggle_out", ".ipynb_checkpoints"}
+SECRET = (".env*", "*.pem", "*.key", "kaggle.json", "*token*")  # never upload, even if tracked
+
+
+def source_files() -> list[Path]:
+    """Files git tracks or would track. Ignored files are never packed."""
+    out = subprocess.run(["git", "ls-files", "-coz", "--exclude-standard"], cwd=ROOT, check=True, capture_output=True).stdout
+    files = sorted(Path(n) for n in set(out.decode("utf-8").split("\0")) if n and (ROOT / n).is_file())
+    bad = [f.as_posix() for f in files if any(fnmatch(f.name.lower(), p) for p in SECRET)]
+    if bad:
+        sys.exit(f"refusing to upload possible secrets: {bad}")
+    return files
+
 
 JOB = '''
 import base64, io, os, shutil, subprocess, sys, tarfile
@@ -51,10 +63,8 @@ def main():
         sys.exit(__doc__)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for p in sorted(ROOT.rglob("*")):
-            rel = p.relative_to(ROOT)
-            if p.is_file() and not SKIP & set(rel.parts):
-                tar.add(p, rel.as_posix())
+        for rel in source_files():
+            tar.add(ROOT / rel, rel.as_posix())
     data = base64.b64encode(buf.getvalue()).decode()
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "run.py").write_text(JOB.replace("@DATA@", data).replace("@CMDS@", repr(cmds)), encoding="utf-8")
