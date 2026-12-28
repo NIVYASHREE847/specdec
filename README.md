@@ -15,8 +15,8 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 1 | Repo skeleton, pinned requirements, environment check | checked on a T4 |
 | 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | measured on a T4, see below |
 | 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
-| 4 | Draft head: data, training, evaluation, export | short T4 test run and resume work (5.4 GiB peak); full training not finished |
-| 5 | Adaptive draft tree and tree mask | CPU tests pass; needs the trained head |
+| 4 | Draft head: data, training, evaluation, export | trained on UltraChat examples 0-50,000 on a T4 (101 min); tau is low, see below |
+| 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive does not beat the fixed tree yet, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
 | 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
@@ -33,6 +33,31 @@ MT-Bench / HumanEval / GSM8K speed runs.
 | 16 | 248.8 | 20.06 | 47.8 | 763.5 | 12955 MB | 1.7 % |
 
 Peak memory is mostly vLLM's own reservation (`--gpu-memory-utilization 0.85`).
+
+### Phases 4 and 5 result: trained head, first version (Tesla T4, FP16, batch size 1)
+
+Chain drafting on 80 MT-Bench prompts, 128 tokens (`tau.csv`):
+
+| k | tau | acceptance rate | identical outputs |
+|---|---|---|---|
+| 3 | 1.713 | 0.242 | 68 of 80 |
+| 5 | 1.727 | 0.149 | 70 of 80 |
+
+Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`):
+
+| node budget | chain tau / tok/s | fixed tree tau / tok/s | adaptive tree tau / tok/s |
+|---|---|---|---|
+| 8 | 1.83 / 28.3 | 2.14 / 45.7 | 2.09 / 40.3 |
+| 16 | 1.81 / 18.7 | 2.29 / 43.1 | 2.09 / 40.1 |
+| 32 | 1.81 / 12.1 | 2.38 / 40.4 | 2.09 / 40.6 |
+
+- Every setting is slower than plain vLLM (62.4 tok/s).
+- The fixed tree has the higher tau at every budget and is faster at budgets 8 and 16. With
+  threshold 0.05 the adaptive tree uses only about 5 nodes, whatever the budget.
+- Outputs of 4 to 7 of the 8 prompts match plain decoding. In the tree runs, each differing
+  output first differs where the top two FP16 logits are at most 0.016 apart (0.031 in the
+  80-prompt chain runs), so rounding is the likely cause.
+- The training loss was still falling when the examples ran out (`head_train_log_v1.csv`). `draft_head/diagnose.py` measures where acceptance is lost.
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 
@@ -74,7 +99,7 @@ baseline/      serve.py (start/stop vLLM in background), client.py (streaming cl
 bench/         prompts/baseline_prompts.jsonl (32 fixed prompts), results/*.csv|json
 tests/         CPU-only unit tests + fake OpenAI server for an end-to-end benchmark test
 reference/     specdec.py (greedy + sampling), compare.py (T4 comparison with plain PyTorch)
-draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench)
+draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench), diagnose.py (where acceptance is lost)
 tree/          build.py (adaptive tree), masks.py, generate.py, compare.py (chain vs fixed vs adaptive)
 kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton), bench.py
 integration/   attention.py (Triton kernel + INT4 cache inside the model), export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)

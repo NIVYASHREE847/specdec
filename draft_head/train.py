@@ -2,6 +2,7 @@
 
     python -m draft_head.train --examples 50000 --max-minutes 480
     python -m draft_head.train --resume        # continue from checkpoints/head/last.pt
+    python -m draft_head.train --init old.pt --start 50000 --examples 170000   # new run, more data
 
 The target stays frozen (FP16 on T4). The head trains in FP32 with FP16 autocast and
 gradient scaling, because T4 has no BF16.
@@ -24,7 +25,7 @@ from draft_head.loss import head_loss
 from draft_head.model import DraftHead, HeadConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-RUN_SETTINGS = ("target", "examples", "batch_size", "max_len", "lr", "noise")  # fixed for a whole run
+RUN_SETTINGS = ("target", "examples", "batch_size", "max_len", "lr", "noise", "start")  # fixed for a whole run
 
 
 def lr_at(step: int, total: int, peak: float, warmup: int) -> float:
@@ -38,6 +39,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", default="Qwen/Qwen2.5-1.5B-Instruct")
     ap.add_argument("--examples", type=int, default=50_000)
+    ap.add_argument("--start", type=int, default=0, help="first example; --examples is the index to stop at")
+    ap.add_argument("--init", type=Path, help="start a new run from the weights of this head")
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--lr", type=float, default=3e-4)
@@ -49,6 +52,10 @@ def main(argv=None) -> int:
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--push-to-hub", action="store_true")
     args = ap.parse_args(argv)
+    if args.init and args.resume:
+        ap.error("use --init for a new run or --resume for an old one, not both")
+    if args.start >= args.examples:
+        ap.error("--start must be below --examples")
 
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -56,6 +63,7 @@ def main(argv=None) -> int:
     ck = None
     if args.resume:  # a resumed run must continue with the settings it started with
         ck = torch.load(last, map_location="cpu", weights_only=True)
+        ck["settings"].setdefault("start", 0)  # checkpoints from before --start existed
         for k in RUN_SETTINGS:
             if getattr(args, k) != ck["settings"][k]:
                 print(f"resume: using saved {k}={ck['settings'][k]} instead of {getattr(args, k)}")
@@ -70,8 +78,14 @@ def main(argv=None) -> int:
     head = DraftHead(HeadConfig.from_target(target.config)).to(dev)
     opt = torch.optim.AdamW(head.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
     scaler = torch.amp.GradScaler("cuda", enabled=not bf16)
-    step, idx = 0, 0
+    step, idx = 0, args.start
     args.dir.mkdir(parents=True, exist_ok=True)
+    if args.init:
+        init = torch.load(args.init, map_location="cpu", weights_only=True)
+        if init["target"] != args.target:
+            ap.error(f"--init head belongs to {init['target']}")
+        head.load_state_dict(init["state_dict"])
+        print(f"starting from the weights of {args.init} (step {init['step']})")
     if ck:
         head.load_state_dict(ck["state_dict"]); opt.load_state_dict(ck["opt"]); scaler.load_state_dict(ck["scaler"])
         step, idx = ck["step"], ck["idx"]
@@ -79,7 +93,7 @@ def main(argv=None) -> int:
         if ck["cuda_rng"] is not None:
             torch.cuda.set_rng_state(ck["cuda_rng"])
         print(f"resumed at step {step}, example {idx}")
-    total = args.examples // args.batch_size
+    total = (args.examples - args.start) // args.batch_size
 
     def save():
         tmp = last.with_suffix(".tmp")

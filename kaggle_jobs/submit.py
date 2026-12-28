@@ -2,6 +2,9 @@
 
     python kaggle_jobs/submit.py phase3-6 "-m pytest tests" "-m reference.compare"
     python kaggle_jobs/submit.py --hours 6 train "-m draft_head.train"      # time limit, default 2
+    python kaggle_jobs/submit.py --attach train-head eval "-m draft_head.eval --head attached/last.pt"
+
+--attach NAME makes the trained head of an earlier job available as attached/last.pt.
 
 Each command is passed to the pinned Python 3.11 environment. The source is packed inside
 the private job. Results land in /kaggle/working/out; fetch them with:
@@ -48,6 +51,11 @@ try:
               f"uv pip install -q --python {PY} -r requirements-gpu.lock.txt",
               f"uv pip uninstall --python {PY} hf-xet"]:  # its downloads broke on Kaggle, see common/fetch.py
         if sh(c): raise SystemExit("setup failed: " + c)
+    if @ATTACH@:
+        found = [os.path.join(d, "last.pt") for d, _, f in os.walk("/kaggle/input") if "last.pt" in f]
+        print("attached:", found, flush=True)
+        if len(found) != 1: raise SystemExit("expected exactly one attached last.pt")
+        os.makedirs(f"{SRC}/attached"); os.symlink(found[0], f"{SRC}/attached/last.pt")
     for c in @CMDS@:
         if sh(f"{PY} {c}"): failed.append(c)
 finally:
@@ -59,9 +67,13 @@ sys.exit(1 if failed else 0)
 
 
 def main():
-    args, hours = sys.argv[1:], 2.0
-    if args[:1] == ["--hours"]:
-        hours, args = float(args[1]), args[2:]
+    args, hours, attach = sys.argv[1:], 2.0, None
+    while len(args) > 1 and args[0] in ("--hours", "--attach"):
+        if args[0] == "--hours":
+            hours = float(args[1])
+        else:
+            attach = args[1]
+        args = args[2:]
     if len(args) < 2 or not 0 < hours <= 9:
         sys.exit(__doc__)
     name, cmds = args[0], args[1:]
@@ -71,11 +83,11 @@ def main():
             tar.add(ROOT / rel, rel.as_posix())
     data = base64.b64encode(buf.getvalue()).decode()
     with tempfile.TemporaryDirectory() as d:
-        (Path(d) / "run.py").write_text(JOB.replace("@DATA@", data).replace("@CMDS@", repr(cmds)), encoding="utf-8")
+        (Path(d) / "run.py").write_text(JOB.replace("@DATA@", data).replace("@CMDS@", repr(cmds)).replace("@ATTACH@", repr(bool(attach))), encoding="utf-8")
         (Path(d) / "kernel-metadata.json").write_text(json.dumps({
             "id": f"{USER}/specdec-{name}", "title": f"specdec {name}", "code_file": "run.py", "language": "python",
             "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True,
-            "dataset_sources": [], "competition_sources": [], "kernel_sources": []}))
+            "dataset_sources": [], "competition_sources": [], "kernel_sources": [f"{USER}/specdec-{attach}"] if attach else []}))
         print(f"packed {len(data) // 1024} KB")
         sys.exit(subprocess.run(["kaggle", "kernels", "push", "-p", d, "--accelerator", "NvidiaTeslaT4", "-t", str(int(hours * 3600))]).returncode)
 
