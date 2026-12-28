@@ -1,0 +1,162 @@
+"""Our own OpenAI-compatible server for the adaptive tree decoder.
+
+    python -m integration.server --head checkpoints/head/last.pt --port 8001
+
+vLLM 0.8.5 cannot run a draft tree, so the tree lives here. Limits, on purpose: greedy only,
+one request at a time (others wait), streaming chat completions only. Each chunk also carries
+`delta.specdec` (which tokens were drafted and accepted) and `delta.rejected` for the demo.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+import threading
+import time
+import uuid
+
+import anyio
+import torch
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from tree.generate import generate_with_tree
+
+
+class ChatRequest(BaseModel):
+    model: str
+    messages: list[dict] = Field(min_length=1)
+    max_tokens: int = Field(ge=1)
+    temperature: float = 0.0
+    stream: bool = False
+    ignore_eos: bool = False
+
+
+class Detokenizer:
+    """Turn a token stream into text pieces. One character may need several tokens, so a
+    piece is held back while the text still ends in an incomplete character."""
+
+    def __init__(self, tok):
+        self.tok, self.ids, self.start, self.read = tok, [], 0, 0
+
+    def _decode(self, ids):
+        return self.tok.decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+
+    def push(self, token: int, final: bool = False) -> str:
+        self.ids.append(token)
+        before = self._decode(self.ids[self.start:self.read])
+        now = self._decode(self.ids[self.start:])
+        if now.endswith("\ufffd") and not final:
+            return ""
+        self.start, self.read = self.read, len(self.ids)
+        return now[len(before):]
+
+
+def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, **tree_options) -> FastAPI:
+    app = FastAPI()
+    gpu = asyncio.Lock()
+    device = next(target.parameters()).device
+
+    @app.get("/health")
+    async def health():
+        return {}
+
+    @app.get("/v1/models")
+    async def models():
+        return {"object": "list", "data": [{"id": model_name, "object": "model"}]}
+
+    @app.get("/version")
+    async def version():
+        return {"version": "specdec-tree"}
+
+    @app.post("/v1/chat/completions")
+    async def chat(req: ChatRequest):
+        if req.model != model_name:
+            raise HTTPException(404, f"this server serves {model_name}")
+        if req.temperature != 0 or not req.stream:
+            raise HTTPException(400, "only temperature=0 with stream=true is supported")
+        ids = tok.apply_chat_template(req.messages, add_generation_prompt=True, return_tensors="pt")[0].to(device)
+        if len(ids) + req.max_tokens > max_model_len:
+            raise HTTPException(400, f"prompt ({len(ids)}) + max_tokens ({req.max_tokens}) exceeds {max_model_len}")
+        eos = () if req.ignore_eos else (tok.eos_token_id,)
+        rid = "chatcmpl-" + uuid.uuid4().hex
+
+        async def stream():
+            def sse(choices, **extra):
+                body = {"id": rid, "object": "chat.completion.chunk", "created": int(time.time()), "model": model_name}
+                return "data: " + json.dumps({**body, "choices": choices, **extra}) + "\n\n"
+
+            yield sse([{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}])
+            loop, queue, cancelled = asyncio.get_running_loop(), asyncio.Queue(), threading.Event()
+            send = lambda item: loop.call_soon_threadsafe(queue.put_nowait, item)  # noqa: E731
+
+            def on_step(tokens, accepted, rejected):
+                send((tokens, accepted, rejected))
+                return not cancelled.is_set()
+
+            def work():
+                try:
+                    out, _ = generate_with_tree(target, head, ids, req.max_tokens, eos_ids=eos, on_step=on_step, **tree_options)
+                    send(len(out))
+                except Exception as e:  # goes to the client as an error event, never hidden
+                    send(e)
+
+            async with gpu:
+                worker = asyncio.create_task(asyncio.to_thread(work))
+                try:
+                    detok, count = Detokenizer(tok), 0
+                    while not isinstance(item := await queue.get(), int):
+                        if isinstance(item, Exception):
+                            yield "data: " + json.dumps({"error": {"message": f"{type(item).__name__}: {item}"}}) + "\n\n"
+                            return
+                        tokens, accepted, rejected = item
+                        count += len(tokens)
+                        last = count >= req.max_tokens
+                        parts = [{"text": detok.push(t, t in eos or (last and i == len(tokens) - 1)), "accepted": i < accepted}
+                                 for i, t in enumerate(tokens)]
+                        delta = {"content": "".join(p["text"] for p in parts), "specdec": parts,
+                                 "rejected": [tok.decode([t]) for t in rejected]}
+                        yield sse([{"index": 0, "delta": delta, "finish_reason": None}])
+                    reason = "length" if req.ignore_eos or detok.ids[-1] not in eos else "stop"
+                    yield sse([{"index": 0, "delta": {}, "finish_reason": reason}])
+                    yield sse([], usage={"prompt_tokens": len(ids), "completion_tokens": item, "total_tokens": len(ids) + item})
+                    yield "data: [DONE]\n\n"
+                finally:  # also runs when the browser disconnects
+                    cancelled.set()
+                    with anyio.CancelScope(shield=True):  # keep the lock until the GPU work has really stopped
+                        await worker
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    return app
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--head", default=os.environ.get("HEAD_PATH", "checkpoints/head/last.pt"))
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8001)
+    ap.add_argument("--budget", type=int, default=16)
+    ap.add_argument("--threshold", type=float, default=0.05)
+    ap.add_argument("--max-depth", type=int, default=8)
+    args = ap.parse_args(argv)
+
+    import uvicorn
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from draft_head.model import load_head
+
+    name = torch.load(args.head, map_location="cpu", weights_only=True)["target"]
+    dtype = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
+    target = AutoModelForCausalLM.from_pretrained(name, torch_dtype=dtype, attn_implementation="sdpa").cuda().eval()
+    app = create_app(target, load_head(args.head, "cuda", dtype), AutoTokenizer.from_pretrained(name), name,
+                     adaptive=True, budget=args.budget, threshold=args.threshold, max_depth=args.max_depth)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

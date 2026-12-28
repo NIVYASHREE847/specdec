@@ -55,6 +55,7 @@ async def stream_chat(client: httpx.AsyncClient, base_url: str, model: str, prom
     send_t = time.perf_counter()
     first_t = None
     usage_tokens = None
+    finished = False
     parts: list[str] = []
     try:
         async with client.stream("POST", f"{base_url}/v1/chat/completions", json=payload) as r:
@@ -66,7 +67,11 @@ async def stream_chat(client: httpx.AsyncClient, base_url: str, model: str, prom
                 if data is None:
                     continue
                 if data is DONE:
+                    finished = True
                     break
+                if data.get("error") or data.get("object") == "error":
+                    return RequestResult(send_t, time.perf_counter(), first_t, 0, "".join(parts),
+                                         error=f"server error in stream: {str(data)[:300]}")
                 for ch in data.get("choices") or []:
                     text = (ch.get("delta") or {}).get("content")
                     if text:
@@ -79,6 +84,8 @@ async def stream_chat(client: httpx.AsyncClient, base_url: str, model: str, prom
         return RequestResult(send_t, time.perf_counter(), first_t, 0, "".join(parts),
                              error=f"{type(e).__name__}: {e}")
     end_t = time.perf_counter()
+    if not finished:
+        return RequestResult(send_t, end_t, first_t, 0, "".join(parts), error="stream ended without [DONE]")
     if usage_tokens is None:
         return RequestResult(send_t, end_t, first_t, 0, "".join(parts), error="no usage chunk in stream")
     return RequestResult(send_t, end_t, first_t, int(usage_tokens), "".join(parts))

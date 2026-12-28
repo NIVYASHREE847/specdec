@@ -31,7 +31,7 @@ import httpx
 from baseline import serve
 from baseline.client import poll_kv_usage, stream_chat
 from common import gpu, hub
-from common.metrics import median_over_runs, summarize_run
+from common.metrics import BenchmarkError, median_over_runs, summarize_run
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO_ROOT / "bench" / "results"
@@ -103,6 +103,14 @@ async def run_once(client: httpx.AsyncClient, url: str, model: str, prompts: lis
     return s
 
 
+def check_length(run: dict, max_tokens: int) -> dict:
+    """Every request must produce exactly max_tokens, or runs are not comparable."""
+    if run["output_tokens"] != max_tokens * run["num_requests"]:
+        raise BenchmarkError(f"expected {max_tokens} tokens per request, but one returned {run['min_output_tokens']} "
+                             "(prompt + max_tokens > max_model_len?)")
+    return run
+
+
 async def benchmark(args, url: str, model: str, gpu_index: int, common: dict) -> tuple[list, list]:
     prompts = load_prompts(args.prompts)
     rows, run_rows = [], []
@@ -111,18 +119,17 @@ async def benchmark(args, url: str, model: str, gpu_index: int, common: dict) ->
     async with httpx.AsyncClient(limits=limits, timeout=timeout) as client:
         for bs in args.batch_sizes:
             for w in range(args.warmup):
-                await run_once(client, url, model, select_prompts(prompts, bs, w), args.max_tokens, gpu_index)
+                check_length(await run_once(client, url, model, select_prompts(prompts, bs, w), args.max_tokens, gpu_index),
+                             args.max_tokens)
             runs = []
             for r in range(args.runs):
                 s = await run_once(client, url, model, select_prompts(prompts, bs, args.warmup + r),
                                    args.max_tokens, gpu_index)
+                check_length(s, args.max_tokens)
                 runs.append(s)
                 run_rows.append({**common, "batch_size": bs, "run_idx": r, **s})
                 print(f"  bs={bs:<3} run {r + 1}/{args.runs}: TTFT {s['ttft_ms']:.1f} ms | "
                       f"TPOT {s['tpot_ms']:.2f} ms | throughput {s['throughput_tok_s']:.1f} tok/s")
-                if s["min_output_tokens"] != args.max_tokens:
-                    print(f"  WARNING: a request returned {s['min_output_tokens']} tokens, "
-                          f"expected {args.max_tokens} (prompt + max_tokens > max_model_len?)")
             med = median_over_runs(runs)
             mems = [r["peak_gpu_mem_mb"] for r in runs if r["peak_gpu_mem_mb"] is not None]
             kvs = [r["peak_kv_cache_usage_pct"] for r in runs if r["peak_kv_cache_usage_pct"] is not None]

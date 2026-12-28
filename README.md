@@ -12,10 +12,31 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 
 | Phase | Content | State |
 |---|---|---|
-| 1 | Repo skeleton, pinned requirements, environment check | code done, GPU check not run yet |
-| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | code done, no GPU results yet |
-| 3 | Reference speculative decoding in PyTorch | next |
-| 4–8 | Draft head, adaptive tree, Triton kernels, vLLM integration, demo | later |
+| 1 | Repo skeleton, pinned requirements, environment check | checked on a T4 |
+| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | first T4 run failed on the model download; no speed results yet |
+| 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
+| 4 | Draft head: data, training, evaluation, export | CPU tests pass; not trained yet |
+| 5 | Adaptive draft tree and tree mask | CPU tests pass; needs the trained head |
+| 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4; not benchmarked yet |
+| 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
+| 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
+
+Not written yet: training the head on the quantized cache, kernel benchmarks, and the
+MT-Bench / HumanEval / GSM8K speed runs.
+
+### Phase 3 result (Tesla T4, FP16, batch size 1, median of 5 runs)
+
+Target Qwen2.5-1.5B, draft Qwen2.5-0.5B, compared with plain **PyTorch**, not vLLM.
+
+| k | tok/s | vs plain (32.1 tok/s) | tau | identical outputs |
+|---|---|---|---|---|
+| 2 | 29.7 | 0.92x | 2.53 | 8 of 8 |
+| 4 | 25.8 | 0.80x | 3.51 | 7 of 8 |
+| 6 | 22.9 | 0.71x | 4.23 | 7 of 8 |
+
+This is slower than plain decoding: one draft token costs about 26 ms and a full target pass
+31 ms. The one-layer draft head is meant to remove that cost. The one differing prompt changes
+at a token where the top two FP16 logits are tied (gap 0.0000).
 
 ## Layout
 
@@ -24,7 +45,13 @@ common/        env_check.py (Phase 1), gpu.py (NVML memory sampler), metrics.py,
 baseline/      serve.py (start/stop vLLM in background), client.py (streaming client), benchmark.py
 bench/         prompts/baseline_prompts.jsonl (32 fixed prompts), results/*.csv|json
 tests/         CPU-only unit tests + fake OpenAI server for an end-to-end benchmark test
-reference/ draft_head/ tree/ kernels/ integration/ demo/ docker/   (later phases)
+reference/     specdec.py (greedy + sampling), compare.py (T4 comparison with plain PyTorch)
+draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench)
+tree/          build.py (adaptive tree), masks.py, generate.py, compare.py (chain vs fixed vs adaptive)
+kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton)
+integration/   export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)
+demo/ docker/  gateway and split-screen page; Compose, Prometheus, Grafana
+kaggle_jobs/   submit.py (run the local code as a private Kaggle T4 job)
 ```
 
 ## Laptop (CPU) — unit tests
@@ -57,6 +84,8 @@ os.environ["SPECDEC_HUB_REPO"] = "<hf-user>/specdec-artifacts"
 !pip install -q uv
 !uv venv --seed --python 3.11 /tmp/venv
 !uv pip install -q --python /tmp/venv/bin/python -r requirements-gpu.lock.txt
+!uv pip uninstall --python /tmp/venv/bin/python hf-xet
+!/tmp/venv/bin/python -m common.fetch Qwen/Qwen2.5-1.5B-Instruct
 ```
 ```python
 # cell 3: Phase 1 check

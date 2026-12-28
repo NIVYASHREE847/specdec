@@ -1,0 +1,4 @@
+timestamp_utc,gpu_name,dtype,target,draft,k,batch_size,prompts,max_tokens,warmup_runs,runs,plain_tok_s,spec_tok_s,speedup_vs_pytorch_plain,tau,acceptance_rate,identical_outputs
+2026-12-28T15:37:27Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,Qwen/Qwen2.5-0.5B-Instruct,2,1,8,128,1,5,32.135,29.665,0.923,2.528,0.773,8 of 8
+2026-12-28T15:40:58Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,Qwen/Qwen2.5-0.5B-Instruct,4,1,8,128,1,5,32.135,25.835,0.804,3.507,0.64,7 of 8
+2026-12-28T15:44:56Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,Qwen/Qwen2.5-0.5B-Instruct,6,1,8,128,1,5,32.135,22.937,0.714,4.231,0.552,7 of 8

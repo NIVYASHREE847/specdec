@@ -155,7 +155,11 @@ def start(cfg: ServeConfig, wait: bool = True, timeout: float = 900) -> subproce
     }
     meta_path(cfg.port).write_text(json.dumps(meta, indent=2))
     if wait:
-        took = wait_healthy(url, timeout, proc, log)
+        try:
+            took = wait_healthy(url, timeout, proc, log)
+        except BaseException:  # also Ctrl+C: never leave a half-started server holding the GPU
+            stop(cfg.port, proc)
+            raise
         print(f"vLLM healthy at {url} after {took:.0f}s (pid {proc.pid})")
     return proc
 

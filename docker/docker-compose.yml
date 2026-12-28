@@ -1,0 +1,67 @@
+services:
+  baseline:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: gpu
+    # Foreground supervisor for python -m baseline.serve start, using its flags.
+    command: ["python", "-m", "docker.baseline_entrypoint", "--model", "${MODEL:-Qwen/Qwen2.5-1.5B-Instruct}", "--port", "8000", "--dtype", "float16"]
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes: ["models:/root/.cache/huggingface"]
+    shm_size: 2gb
+    init: true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${BASELINE_GPU:-0}"]
+              capabilities: [gpu]
+  optimized:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: gpu
+    # Needs a trained draft head in checkpoints/head/last.pt (mounted read-only below).
+    command: ["python", "-m", "integration.server", "--host", "0.0.0.0", "--port", "8001"]
+    ports: ["127.0.0.1:8001:8001"]
+    environment:
+      MODEL: ${MODEL:-Qwen/Qwen2.5-1.5B-Instruct}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes: ["models:/root/.cache/huggingface", "../checkpoints:/app/checkpoints:ro"]
+    shm_size: 2gb
+    init: true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${OPTIMIZED_GPU:-1}"]
+              capabilities: [gpu]
+  gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: gateway
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      BASELINE_URL: http://baseline:8000
+      OPTIMIZED_URL: http://optimized:8001
+      MODEL: ${MODEL:-Qwen/Qwen2.5-1.5B-Instruct}
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana:11.0.0
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD to your own password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+volumes:
+  models:

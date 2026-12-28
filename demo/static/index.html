@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speculative decoding · Live race</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f6f8;--panel:#fff;--ink:#172331;--muted:#506070;--line:#ccd4dc;--accepted:#155b36;--target:#194c9c;--rejected:#923334}
+@media(prefers-color-scheme:dark){:root{--bg:#131920;--panel:#1c2530;--ink:#f0f4f8;--muted:#b6c5d5;--line:#465669;--accepted:#96e3b4;--target:#a4caff;--rejected:#ffb1b1}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:22px/1.5 system-ui,sans-serif}main{max-width:1600px;margin:auto;padding:28px}h1{font-size:clamp(28px,3vw,44px);margin:0}h2{font-size:28px;margin:0}p{margin:8px 0}header p,.note{color:var(--muted)}label{display:block;font-weight:600}textarea,input,button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}textarea{width:100%;resize:vertical;min-height:110px}input{width:130px}button{cursor:pointer;font-weight:650}button:disabled{opacity:.5;cursor:default}button[type=submit]{background:#245bc3;color:white} :focus-visible{outline:3px solid #d69b00;outline-offset:3px}.controls{display:flex;gap:16px;align-items:end;flex-wrap:wrap;margin:12px 0 20px}.panels{display:grid;grid-template-columns:1fr 1fr;gap:20px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;min-width:0}.state{color:var(--muted);min-height:1.5em}.answer{white-space:pre-wrap;overflow-wrap:anywhere;min-height:240px;max-height:55vh;overflow:auto;font-size:25px}.stats{display:flex;gap:12px 24px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.stats span{display:block}.stats .label{font-size:16px;color:var(--muted)}.legend{font-size:17px;margin-top:16px}.accepted{color:var(--accepted);text-decoration:underline;text-decoration-thickness:2px}.target{color:var(--target);border-bottom:2px dotted currentColor}.rejected{color:var(--rejected);text-decoration:line-through}.error{color:var(--rejected);font-weight:650}.comparison{padding:18px 0;overflow-wrap:anywhere}details{font-size:18px}#notice{min-height:1.5em}@media(max-width:800px){main{padding:16px}.panels{grid-template-columns:1fr}body{font-size:19px}.answer{font-size:22px;min-height:150px}}
+</style>
+<main>
+<header><h1>Speculative decoding · Live race</h1><p>One prompt. Two servers. Greedy decoding at temperature 0.</p></header>
+<form id="race">
+<label for="prompt">Prompt</label><textarea id="prompt" maxlength="16000" required placeholder="Type a prompt to compare both servers"></textarea>
+<div class="controls"><div><label for="max_tokens">Max tokens</label><input id="max_tokens" type="number" min="1" max="2048" value="256" required></div><button id="start" type="submit">Start</button><button id="stop" type="button" disabled>Stop</button></div>
+</form>
+<p id="notice" role="status" aria-live="polite"></p>
+<div class="panels">
+<section class="panel" id="baseline"><h2>Plain vLLM</h2><p class="state" role="status">Ready · port 8000</p><div class="answer" tabindex="0" aria-label="Baseline answer"></div><div class="stats"></div></section>
+<section class="panel" id="optimized"><h2>Optimized</h2><p class="state" role="status">Ready · port 8001</p><div class="answer" tabindex="0" aria-label="Optimized answer"></div><div class="stats"></div><p class="legend"><span class="accepted">Underlined: drafted &amp; accepted</span> · <span class="target">Dotted: target correction / bonus</span> · <span class="rejected">Struck out: rejected draft</span>. Plain text means annotations were not supplied or did not match the answer.</p><details><summary>Rejected drafts (not part of the answer)</summary><div class="drafts"></div></details></section>
+</div>
+<div class="comparison" role="status" aria-live="polite"><p id="speedup">Speedup: —</p><p id="difference">Text comparison: —</p></div>
+<p class="note">Live estimate uses text chunks per second, not exact tokens. Final tokens/s uses the server’s usage count divided by total request time. Acceptance = accepted drafts / (accepted + rejected drafts) observed in annotations; target tokens are excluded.</p>
+</main>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const sides = ['baseline', 'optimized'];
+let state, controller;
+const labels = {output_tokens:'Output tokens',rate:'Tokens/s',ttft_s:'TTFT (ms)',tpot_s:'TPOT (ms)',acceptance:'Draft acceptance'};
+function reset() {
+  state = {};
+  for (const side of sides) {
+    state[side] = {text:'',finished:false,stats:null};
+    const panel = $('#'+side);
+    panel.querySelector('.answer').textContent = '';
+    panel.querySelector('.state').textContent = 'Ready';
+    panel.querySelector('.state').classList.remove('error');
+    const stats = panel.querySelector('.stats'); stats.textContent = '';
+    for (const [key,label] of Object.entries(labels)) {
+      const box = document.createElement('div');
+      const name = document.createElement('span'); name.className='label'; name.textContent=label;
+      const value = document.createElement('span'); value.dataset.key=key; value.textContent='—';
+      box.append(name,value); stats.append(box);
+    }
+  }
+  $('.drafts').textContent=''; $('#speedup').textContent='Speedup: —'; $('#difference').textContent='Text comparison: —';
+}
+function value(side,key,text) { $('#'+side+' [data-key="'+key+'"]').textContent=text; }
+function append(parent,text,kind) {
+  const span=document.createElement('span'); span.textContent=text;
+  if(kind) {span.className=kind; span.title=kind==='accepted'?'Drafted and accepted':kind==='target'?'Target correction or bonus':'Rejected draft';}
+  parent.append(span);
+}
+function compare() {
+  const a=state.baseline,b=state.optimized;
+  if (!a.finished || !b.finished || !a.stats?.exact_usage || !b.stats?.exact_usage) return;
+  if(a.stats.tokens_per_second>0) $('#speedup').textContent='Speedup: '+(b.stats.tokens_per_second/a.stats.tokens_per_second).toFixed(2)+'× (final tokens/s)';
+  if(a.text===b.text) {$('#difference').textContent='Text comparison: identical';return;}
+  const x=Array.from(a.text),y=Array.from(b.text); let i=0;
+  while(i<Math.min(x.length,y.length)&&x[i]===y[i]) i++;
+  $('#difference').textContent='Text comparison: different. First difference at character '+(i+1)+': baseline '+(i<x.length?JSON.stringify(x.slice(i,i+40).join('')):'[end of answer]')+'; optimized '+(i<y.length?JSON.stringify(y.slice(i,i+40).join('')):'[end of answer]');
+}
+function receive(event) {
+  if(!sides.includes(event.side)) return;
+  const side=event.side,s=state[side],panel=$('#'+side),status=panel.querySelector('.state');
+  if(event.type==='token') {
+    s.text+=event.text;
+    const answer=panel.querySelector('.answer');
+    if(side==='optimized' && event.specdec?.length && event.specdec.map(x=>x.text).join('')===event.text) {
+      for(const part of event.specdec) append(answer,part.text,part.accepted?'accepted':'target');
+    } else append(answer,event.text);
+    if(side==='optimized' && event.rejected) for(const text of event.rejected) {append($('.drafts'),text,'rejected');append($('.drafts'),' ');}
+    if(event.live_estimate!==null) value(side,'rate',event.live_estimate.toFixed(1)+' · live estimate');
+    status.textContent='Streaming'; answer.scrollTop=answer.scrollHeight;
+  } else if(event.type==='stats') {
+    s.finished=true;s.stats=event;status.textContent='Finished · exact usage';
+    value(side,'output_tokens',String(event.output_tokens)); value(side,'rate',event.tokens_per_second.toFixed(1)+' · final');
+    for(const key of ['ttft_s','tpot_s']) value(side,key,event[key]===null?'—':(event[key]*1000).toFixed(1));
+    value(side,'acceptance',event.acceptance===null?'—':(100*event.acceptance).toFixed(1)+'%'); compare();
+  } else if(event.type==='error') {
+    s.finished=true;status.textContent='Failed: '+event.message;status.classList.add('error');value(side,'rate','—');
+  }
+}
+$('#stop').addEventListener('click',()=>controller?.abort());
+$('#race').addEventListener('submit',async event=>{
+  event.preventDefault(); if(controller) return;
+  reset();controller=new AbortController();$('#start').disabled=true;$('#stop').disabled=false;$('#notice').textContent='Race running…';
+  for(const side of sides) $('#'+side+' .state').textContent='Connecting…';
+  try {
+    const response=await fetch('/api/race',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('#prompt').value,max_tokens:Number($('#max_tokens').value)}),signal:controller.signal});
+    if(!response.ok) throw new Error('Gateway HTTP '+response.status+': '+(await response.text()).slice(0,300));
+    const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+    function consume() {let boundary;while((boundary=buffer.indexOf('\n\n'))>=0){const frame=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);for(const line of frame.split('\n')) if(line.startsWith('data: ')) receive(JSON.parse(line.slice(6)));}}
+    while(true) {const {done,value}=await reader.read();if(done) break;buffer+=decoder.decode(value,{stream:true});consume();}
+    buffer+=decoder.decode();consume();
+    if(sides.some(side=>!state[side].finished)) throw new Error('Gateway stream ended before both results arrived');
+    $('#notice').textContent=sides.every(side=>state[side].stats)?'Race complete.':'Race ended with a backend failure.';
+  } catch(error) {
+    controller.abort();
+    const message=error.name==='AbortError'?'Stopped':error.message;
+    $('#notice').textContent=message;
+    for(const side of sides) if(!state[side].finished) receive({type:'error',side,message});
+  } finally {controller=null;$('#start').disabled=false;$('#stop').disabled=true;}
+});
+reset();
+</script>
+</html>

@@ -1,0 +1,36 @@
+{
+  "uid": "specdec-demo", "title": "Speculative decoding race", "schemaVersion": 39,
+  "version": 1, "refresh": "5s", "timezone": "browser",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "title": "Exact output tokens (successful requests)", "type": "timeseries",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "noValue": "—"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (side) (demo_output_tokens_total)", "legendFormat": "{{side}}"}]
+    },
+    {
+      "id": 2, "title": "TTFT · mean over 5 minutes", "type": "timeseries",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0, "noValue": "—"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (side) (rate(demo_ttft_seconds_sum[5m])) / sum by (side) (rate(demo_ttft_seconds_count[5m]))", "legendFormat": "{{side}}"}]
+    },
+    {
+      "id": 3, "title": "TPOT · mean over 5 minutes", "type": "timeseries",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0, "noValue": "—"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (side) (rate(demo_tpot_seconds_sum[5m])) / sum by (side) (rate(demo_tpot_seconds_count[5m]))", "legendFormat": "{{side}}"}]
+    },
+    {
+      "id": 4, "title": "Observed draft acceptance · cumulative", "type": "timeseries",
+      "description": "Accepted / (accepted + rejected) annotated drafts from successful requests. Target correction and bonus tokens excluded. Missing annotations have no data.",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "noValue": "—"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (side) (demo_draft_tokens_total{outcome=\"accepted\"}) / sum by (side) (demo_draft_tokens_total)", "legendFormat": "{{side}}"}]
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "timestamp_utc": "2026-12-28T15:11:10Z",
+  "hostname": "41654e7a464f",
+  "python": "3.11.18",
+  "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+  "packages": {
+    "torch": "2.6.0",
+    "triton": "3.2.0",
+    "vllm": "0.8.5.post1",
+    "xformers": "0.0.29.post2",
+    "transformers": "4.51.3",
+    "huggingface_hub": "0.30.2",
+    "httpx": "0.28.1",
+    "nvidia-ml-py": "12.560.30",
+    "pytest": "8.3.4"
+  },
+  "nvidia_driver": "580.178.04",
+  "cuda_available": true,
+  "gpus": [
+    {
+      "index": 0,
+      "name": "Tesla T4",
+      "total_mb": 14912,
+      "free_mb": 14807,
+      "sm_count": 40,
+      "compute_capability": "7.5",
+      "bf16_supported": false,
+      "fp8_supported": false
+    },
+    {
+      "index": 1,
+      "name": "Tesla T4",
+      "total_mb": 14912,
+      "free_mb": 14807,
+      "sm_count": 40,
+      "compute_capability": "7.5",
+      "bf16_supported": false,
+      "fp8_supported": false
+    }
+  ],
+  "torch_cuda_build": "12.4",
+  "cudnn": 90100,
+  "smoke": {
+    "fp16_matmul": "PASS",
+    "triton_add": "PASS"
+  },
+  "pin_file": "requirements-gpu.txt",
+  "pin_mismatches": []
+}

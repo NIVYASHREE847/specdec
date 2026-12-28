@@ -1,0 +1,86 @@
+"""GPU benchmark: python -m tree.compare --head checkpoints/head/last.pt."""
+import argparse
+import statistics
+import time
+from pathlib import Path
+
+import torch
+
+from baseline.benchmark import RESULTS_DIR, append_csv
+from draft_head.eval import mt_bench_prompts
+from draft_head.generate import generate_with_head
+from draft_head.model import load_head
+from reference.compare import first_difference, timed, top2_gap
+from reference.specdec import generate_plain
+from tree.generate import generate_with_tree
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--head", type=Path, required=True)
+    ap.add_argument("--budgets", type=int, nargs="+", default=[8, 16, 32])
+    ap.add_argument("--widths", type=int, nargs="+", default=[4, 2, 2, 1])
+    ap.add_argument("--threshold", type=float, default=0.05)
+    ap.add_argument("--num-prompts", type=int, default=8)
+    ap.add_argument("--max-tokens", type=int, default=128)
+    ap.add_argument("--out", type=Path, default=RESULTS_DIR / "tree.csv")
+    args = ap.parse_args(argv)
+    if not torch.cuda.is_available():
+        ap.error("this benchmark requires a GPU")
+    if min(args.budgets) < 1 or args.max_tokens < 1 or args.num_prompts < 1:
+        ap.error("budgets, tokens and prompts must be positive")
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    ck = torch.load(args.head, map_location="cpu", weights_only=True)
+    dtype = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
+    tok = AutoTokenizer.from_pretrained(ck["target"])
+    target = AutoModelForCausalLM.from_pretrained(
+        ck["target"], torch_dtype=dtype, attn_implementation="sdpa").cuda().eval()
+    head = load_head(args.head, "cuda", dtype)
+    prompts = [tok.apply_chat_template([{"role": "user", "content": p}],
+               add_generation_prompt=True, return_tensors="pt")[0].cuda()
+               for p in mt_bench_prompts()[:args.num_prompts]]
+    eos = () if tok.eos_token_id is None else (tok.eos_token_id,)
+    plain = [generate_plain(target, p, args.max_tokens, eos_ids=eos) for p in prompts]
+    rows = []
+    for budget in args.budgets:
+        for method in ("chain", "fixed", "adaptive"):
+            def run(p):
+                if method == "chain":
+                    return generate_with_head(target, head, p, args.max_tokens, k=budget, eos_ids=eos)
+                return generate_with_tree(target, head, p, args.max_tokens, budget=budget,
+                                          widths=args.widths, adaptive=method == "adaptive",
+                                          threshold=args.threshold, max_depth=budget,
+                                          depth_cap=budget, eos_ids=eos)
+
+            for _ in range(2):
+                timed(run, prompts, "cuda")
+            speeds, produced, steps, drafted, same = [], 0, 0, 0, 0
+            for _ in range(5):
+                outputs, speed = timed(run, prompts, "cuda")
+                speeds.append(speed)
+                for i, (out, st) in enumerate(outputs):
+                    pos = first_difference(plain[i].tolist(), out.tolist())
+                    same += pos is None
+                    if pos is not None:
+                        print(f"{method} budget={budget} prompt={i} differs at {pos}; "
+                              f"top-2 gap={top2_gap(target, prompts[i], plain[i], pos):.6g}")
+                    # Exclude the shared first token/prefill; account for accepted EOS.
+                    produced += max(0, len(out) - 1)
+                    steps += st.target_calls
+                    drafted += sum(st.drafted)
+            row = dict(timestamp_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                       gpu_name=torch.cuda.get_device_name(), dtype=str(dtype), target=ck["target"],
+                       head=str(args.head), method=method, budget=budget, widths=str(args.widths),
+                       threshold=args.threshold, prompts=len(prompts), max_tokens=args.max_tokens,
+                       warmup_runs=2, runs=5, tau=produced / steps if steps else 0,
+                       average_nodes=drafted / steps if steps else 0,
+                       tokens_s=statistics.median(speeds), identical_outputs=f"{same}/{5 * len(prompts)}")
+            rows.append(row)
+            print(row, flush=True)
+    append_csv(args.out, list(rows[0]), rows)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

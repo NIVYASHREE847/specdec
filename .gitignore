@@ -8,3 +8,6 @@ logs/
 # Large artifacts live on the Hugging Face Hub, not in git.
 checkpoints/
 data/
+kaggle_out/
+
+.env
