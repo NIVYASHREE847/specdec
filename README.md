@@ -18,7 +18,7 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 4 | Draft head: data, training, evaluation, export | trained on UltraChat examples 0-50,000 on a T4 (101 min); tau is low, see below |
 | 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive does not beat the fixed tree yet, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
-| 7 | vLLM export and our own tree server | CPU tests pass; not run on a GPU |
+| 7 | vLLM export and our own tree server | export loads and runs in vLLM on a T4, but is slower than plain vLLM, see below; tree server not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) is written and CPU-tested, not trained yet.
@@ -66,6 +66,21 @@ Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`)
 - Triton kernel inside the decoder (`tree.csv`): 41.5 tok/s against 42.0 with PyTorch attention at budget 16,
   so no gain with short texts. With the INT4 cache: 40.1 tok/s, tau 2.08, 2 of 8 outputs identical.
 - The training loss was still falling when the examples ran out (`head_train_log_v1.csv`).
+
+### Phase 7 result: our first head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs, `vllm_eagle.csv`)
+
+Same job, same prompts, tok/s per request (total tok/s in brackets):
+
+| batch size | plain vLLM | EAGLE k=2 | EAGLE k=3 | EAGLE k=4 |
+|---|---|---|---|---|
+| 1 | 61.8 (61.8) | 57.0 (57.0) | 50.4 (50.4) | 44.5 (44.5) |
+| 4 | 57.8 (231.1) | 46.5 (178.9) | 40.7 (156.2) | 33.3 (129.3) |
+| 16 | 45.4 (725.9) | 29.3 (425.9) | 25.3 (357.8) | 21.7 (309.0) |
+
+Speculative decoding is slower than plain vLLM in every case, and more so at larger batch sizes. At k=4
+vLLM's log shows 37,023 tokens from 22,907 steps, about 1.6 tokens per step. At batch size 1 a k=4 step
+therefore takes about 36 ms, against 16 ms for a plain step: drafting is expensive next to such a small target.
+Output equality inside vLLM has not been checked.
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 
