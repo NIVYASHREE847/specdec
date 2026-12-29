@@ -28,6 +28,16 @@ def _rope_table(length, d, theta, device, dtype):
     return ang.cos().to(dtype), ang.sin().to(dtype)
 
 
+def _target_rope(model, length, device, dtype):
+    """The model's own table, including its position scaling (Llama 3.1 needs it)."""
+    rope = model.rotary_emb
+    if getattr(rope, "rope_type", "default") in ("dynamic", "longrope"):
+        raise ValueError(f"rope type {rope.rope_type} changes with the text length; a fixed table would be wrong")
+    cos, sin = rope(torch.zeros(1, device=device, dtype=dtype), torch.arange(length, device=device)[None])
+    half = cos.shape[-1] // 2  # HF repeats both halves
+    return cos[0, :, :half].clone(), sin[0, :, :half].clone()
+
+
 def _rotate(x, cos, sin):  # x [heads, M, D]
     a, b = x.chunk(2, -1)
     return torch.cat([a * cos - b * sin, b * cos + a * sin], -1)
@@ -70,7 +80,7 @@ class FastTree:
         frontier: how many nodes per level the head may expand (default: all, like the reference).
         graphs: record CUDA graphs; default on a GPU.
         """
-        if budget < 0 or max_depth < 1 or not 0 <= threshold <= 1:
+        if budget < 0 or max_depth < 1 or not 0 <= threshold <= 1 or max_len < budget + max_depth + 3:
             raise ValueError("invalid tree limits")
         c, p = target.config, next(target.parameters())
         dev, dt = p.device, p.dtype
@@ -79,7 +89,7 @@ class FastTree:
         self.W = max_depth + 1  # most tokens one step can add
         self.cut = math.log(threshold) if threshold > 0 else -math.inf
         self.graphs = dev.type == "cuda" if graphs is None else graphs
-        self.buckets = [b for b in sorted(buckets) if b < max_len] + [max_len]
+        self.buckets = [b for b in sorted(buckets) if budget + 2 <= b < max_len] + [max_len]
         self.norm, self.lm_head, self.embed = target.model.norm, target.lm_head, target.get_input_embeddings()
         self.V = self.lm_head.weight.shape[0]
         hq, hkv = c.num_attention_heads, c.num_key_value_heads
@@ -88,7 +98,8 @@ class FastTree:
                               f.gate_proj, f.up_proj, f.down_proj, hq, hkv, d, max_len, dev, dt)
                        for l in target.model.layers for a, f in [(l.self_attn, l.mlp)]]
         self.hextra = self.W + max_depth * max(self.F, 1) + 1  # head columns beyond the target's
-        self.rope = _rope_table(max_len + self.hextra, d, c.rope_theta, dev, dt)
+        with torch.no_grad():
+            self.rope = _target_rope(target.model, max_len + self.hextra, dev, dt)
         if budget:
             h = head
             hc, self.hdt = h.cfg, next(h.parameters()).dtype
@@ -106,6 +117,11 @@ class FastTree:
         self.eos = torch.full((4,), -1, dtype=torch.long, device=dev)
         self.out = torch.zeros(1 + self.W + 3 * budget, dtype=torch.long, device=dev)
         self.recorded, self.pool = {}, None
+
+    @property
+    def capacity(self):
+        """Longest prompt + answer; the rest of max_len is room for draft tokens."""
+        return self.max_len - self.B - self.W
 
     # ---- forward passes ----
     def _target(self, tokens, pos, cols, blocked):
@@ -236,6 +252,8 @@ class FastTree:
     # ---- a whole text ----
     def _prefill(self, ids):
         P, dev = len(ids), self.dev
+        for layer in self.layers + ([self.hlayer] if self.B else []):
+            layer.K.zero_(); layer.V.zero_()  # a stored NaN would survive the mask, because 0 * NaN = NaN
         pos = torch.arange(P, device=dev)
         h = self._target(ids, pos, pos, pos[None] > pos[:, None])
         first = self._scores(h[-1:]).argmax(-1)
@@ -259,8 +277,8 @@ class FastTree:
         """Greedy decoding. Same arguments, results and on_step calls as generate_with_tree."""
         if input_ids.ndim != 1 or len(input_ids) == 0 or max_new_tokens < 0:
             raise ValueError("need a nonempty 1-D prompt and nonnegative token limit")
-        if len(input_ids) + max_new_tokens + self.B + self.W > self.max_len:
-            raise ValueError(f"prompt and answer do not fit into max_len={self.max_len}")
+        if len(input_ids) + max_new_tokens > self.capacity:
+            raise ValueError(f"prompt and answer are longer than {self.capacity} tokens")
         if len(eos_ids) > len(self.eos):
             raise ValueError("too many end tokens")
         stats = TreeStats()

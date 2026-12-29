@@ -172,9 +172,9 @@ def main(argv=None) -> int:
     if args.engine == "fast":
         from tree.fast import FastTree
 
-        engine = FastTree(target, head, max_len=4096 + 128, **options)
+        engine = FastTree(target, head, max_len=4096 + args.budget + args.max_depth + 1, **options)
         engine.warm_up()
-        app = create_app(target, head, tok, name, generate=engine.generate)
+        app = create_app(target, head, tok, name, max_model_len=engine.capacity, generate=engine.generate)
     else:
         app = create_app(target, head, tok, name, adaptive=True, attention=args.attention, kv=args.kv, **options)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
