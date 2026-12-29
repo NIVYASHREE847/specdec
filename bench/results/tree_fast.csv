@@ -1,5 +1,5 @@
-timestamp_utc,gpu_name,dtype,target,head,method,attention,kv,budget,widths,max_depth,frontier,threshold,first_prompt,prompts,max_tokens,warmup_runs,runs,tau,average_nodes,tokens_s,identical_outputs
-2026-12-29T10:39:31Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,plain,sdpa,fp16,0,"[4, 2, 2, 1]",3,all,0.02,48,24,128,2,5,1.0,0.0,32.264,120/120
-2026-12-29T10:45:19Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,sdpa,fp16,16,"[4, 2, 2, 1]",3,all,0.02,48,24,128,2,5,2.499,11.592,48.098,110/120
-2026-12-29T10:50:47Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast-plain,graph,fp16,0,"[4, 2, 2, 1]",3,all,0.02,48,24,128,2,5,1.0,0.0,51.413,115/120
-2026-12-29T10:55:07Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,graph,fp16,16,"[4, 2, 2, 1]",3,all,0.02,48,24,128,2,5,2.499,11.746,64.7,105/120
+timestamp_utc,gpu_name,dtype,target,head,method,attention,kv,budget,widths,max_depth,frontier,draft_vocab,threshold,first_prompt,prompts,max_tokens,warmup_runs,runs,tau,average_nodes,tokens_s,identical_outputs
+2026-12-29T10:39:31Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,plain,sdpa,fp16,0,"[4, 2, 2, 1]",3,all,all,0.02,48,24,128,2,5,1.0,0.0,32.264,120/120
+2026-12-29T10:45:19Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,adaptive,sdpa,fp16,16,"[4, 2, 2, 1]",3,all,all,0.02,48,24,128,2,5,2.499,11.592,48.098,110/120
+2026-12-29T10:50:47Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast-plain,graph,fp16,0,"[4, 2, 2, 1]",3,all,all,0.02,48,24,128,2,5,1.0,0.0,51.413,115/120
+2026-12-29T10:55:07Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,graph,fp16,16,"[4, 2, 2, 1]",3,all,all,0.02,48,24,128,2,5,2.499,11.746,64.7,105/120

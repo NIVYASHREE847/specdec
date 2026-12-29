@@ -106,3 +106,21 @@ def test_top_scores_equals_log_softmax_topk(V, k):
     want = x.log_softmax(-1).topk(k, -1)
     torch.testing.assert_close(values, want.values)
     assert ids.tolist() == want.indices.tolist()
+
+
+def test_small_draft_vocabulary_is_still_exact(setup):
+    target, head, prompts, want = setup
+    common = torch.stack(want).flatten().bincount().argsort(descending=True)[:20]
+    fast = FastTree(target, head, budget=6, max_depth=3, max_len=64, draft_vocab=common)
+    drafted = set()
+    for p, w in zip(prompts, want):
+        out, _ = fast.generate(p, 24, on_step=lambda new, n, rejected: drafted.update(rejected + new[:n]))
+        assert out.tolist() == w.tolist()
+    assert drafted and drafted <= set(common.tolist())  # and it really limits the drafts
+
+
+def test_vocabulary_is_sorted_by_frequency():
+    from draft_head.vocab import by_frequency
+
+    ids, counts = by_frequency([[3, 3, 1], [3, 5, 5]], 8)
+    assert ids.tolist() == [3, 5, 1] and counts.tolist() == [3, 2, 1]

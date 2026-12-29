@@ -103,11 +103,13 @@ class _Layer:
 
 class FastTree:
     def __init__(self, target, head, *, budget=16, max_depth=3, threshold=0.02, max_len=4096,
-                 frontier=None, buckets=(512, 1024, 2048), graphs=None, attention="torch"):
+                 frontier=None, buckets=(512, 1024, 2048), graphs=None, attention="torch", draft_vocab=None):
         """budget=0 gives plain greedy decoding with the same engine (the fair 'no drafts' control).
 
         frontier: how many nodes per level the head may expand (default: all, like the reference).
         graphs: record CUDA graphs; default on a GPU.
+        draft_vocab: ids of common tokens; drafts come only from these, which makes scoring them much cheaper.
+            Verification always uses the full vocabulary, so the output does not change.
         attention: torch or triton for target verification only (CPU uses the reference).
         """
         if budget < 0 or max_depth < 1 or not 0 <= threshold <= 1 or max_len < budget + max_depth + 3:
@@ -124,7 +126,15 @@ class FastTree:
         self.graphs = dev.type == "cuda" if graphs is None else graphs
         self.buckets = [b for b in sorted(buckets) if budget + 2 <= b < max_len] + [max_len]
         self.norm, self.lm_head, self.embed = target.model.norm, target.lm_head, target.get_input_embeddings()
-        self.V = self.lm_head.weight.shape[0]
+        self.ids = None
+        if budget and draft_vocab is not None:
+            self.ids = torch.as_tensor(draft_vocab, dtype=torch.long, device=dev).unique()
+            w = self.lm_head.weight
+            if len(self.ids) == 0 or self.ids[0] < 0 or self.ids[-1] >= w.shape[0]:
+                raise ValueError("draft_vocab must hold token ids of the target")
+            self.draft_weight = w.detach()[self.ids].clone()
+            self.draft_bias = None if self.lm_head.bias is None else self.lm_head.bias.detach()[self.ids].clone()
+        self.V = self.lm_head.weight.shape[0] if self.ids is None else len(self.ids)
         hq, hkv = c.num_attention_heads, c.num_key_value_heads
         d = getattr(c, "head_dim", None) or c.hidden_size // hq
         self.layers = [_Layer(l.input_layernorm, a.q_proj, a.k_proj, a.v_proj, a.o_proj, l.post_attention_layernorm,
@@ -172,6 +182,13 @@ class FastTree:
     def _scores(self, h):
         return self.lm_head(h.to(self.lm_head.weight.dtype))
 
+    def _draft_scores(self, h, k):
+        if self.ids is None:
+            return top_scores(self._scores(h), k)
+        x = torch.nn.functional.linear(h.to(self.draft_weight.dtype), self.draft_weight, self.draft_bias)
+        s, t = top_scores(x, k)
+        return s, self.ids[t]
+
     # ---- one step ----
     def _draft(self, S):
         """Return (tokens, scores, depth, ancestors) of the kept nodes, parents before children."""
@@ -187,7 +204,7 @@ class FastTree:
         anc, seen = eye.new_zeros(1, N), eye.new_zeros(1, D * F)
         T, P, A = [], [], []
         for d in range(1, D + 1):
-            s, t = top_scores(self._scores(feat), k)
+            s, t = self._draft_scores(feat, k)
             s, i = (s + score[:, None]).flatten().topk(min(B, s.numel()))
             row, tok = i // k, t.flatten()[i]
             if len(s) < B:  # tiny vocabularies only

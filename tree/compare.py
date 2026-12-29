@@ -33,6 +33,8 @@ def main(argv=None):
     ap.add_argument("--threshold", type=float, default=0.05)
     ap.add_argument("--max-depth", type=int, default=0, help="longest path of the trees; 0 = same as the budget")
     ap.add_argument("--frontier", type=int, help="fast route: most nodes per level that the head expands (default: all)")
+    ap.add_argument("--draft-vocab", type=Path, help="fast routes: token ids from draft_head.vocab")
+    ap.add_argument("--draft-vocab-size", type=int, help="use only the first N of them")
     ap.add_argument("--routes", nargs="+", default=list(ROUTES), choices=list(ROUTES))
     ap.add_argument("--first-prompt", type=int, default=0, help="tune on other prompts than you report on")
     ap.add_argument("--num-prompts", type=int, default=8)
@@ -58,6 +60,7 @@ def main(argv=None):
         ap.error("--first-prompt is beyond the last prompt")
     eos = () if tok.eos_token_id is None else (tok.eos_token_id,)
     plain = [generate_plain(target, p, args.max_tokens, eos_ids=eos) for p in prompts]
+    vocab = torch.load(args.draft_vocab, weights_only=True)[:args.draft_vocab_size] if args.draft_vocab else None
     rows = []
     for budget in args.budgets:
         for method, attention, kv in (ROUTES[r] for r in args.routes):
@@ -68,7 +71,8 @@ def main(argv=None):
             if method.startswith("fast"):
                 engine = FastTree(target, head, budget=budget if method == "fast" else 0, max_depth=depth,
                                   threshold=args.threshold, frontier=args.frontier, max_len=2048,
-                                  attention="triton" if attention == "triton" else "torch")
+                                  attention="triton" if attention == "triton" else "torch",
+                                  draft_vocab=vocab)
                 engine.warm_up()
 
             def run(p):
@@ -102,7 +106,7 @@ def main(argv=None):
             row = dict(timestamp_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                        gpu_name=torch.cuda.get_device_name(), dtype=str(dtype), target=ck["target"],
                        head=str(args.head), method=method, attention=attention, kv=kv, budget=0 if method.endswith("plain") else budget,
-                       widths=str(args.widths), max_depth=depth, frontier=args.frontier or "all", threshold=args.threshold, first_prompt=args.first_prompt, prompts=len(prompts), max_tokens=args.max_tokens,
+                       widths=str(args.widths), max_depth=depth, frontier=args.frontier or "all", draft_vocab="all" if vocab is None else len(vocab), threshold=args.threshold, first_prompt=args.first_prompt, prompts=len(prompts), max_tokens=args.max_tokens,
                        warmup_runs=2, runs=5, tau=produced / steps if steps else 0,
                        average_nodes=drafted / steps if steps else 0,
                        tokens_s=statistics.median(speeds), identical_outputs=f"{same}/{5 * len(prompts)}")
