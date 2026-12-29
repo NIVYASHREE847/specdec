@@ -21,7 +21,8 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 7 | vLLM export and our own tree server | export runs in vLLM on a T4: 1.07x plain vLLM for one user, slower for 4 or more, see below; tree server not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
-Co-training on the INT4 cache (`draft_head.train --kv int4`) is written and CPU-tested, not trained yet.
+Co-training on the INT4 cache (`draft_head.train --kv int4`) was trained and measured on a T4: no benefit over the
+same amount of normal training, see below.
 The MT-Bench / HumanEval / GSM8K runs (`bench/suite.py`) and the demo with the real model
 (`demo/run_real.py`) are written and tested with fake servers, not run on a GPU yet.
 
@@ -88,6 +89,20 @@ Trees with the second head on 24 MT-Bench prompts not used for tuning (48-71), t
 
 At the same budget the adaptive tree has the higher tau and uses fewer nodes. In speed the two trees are
 about equal (best adaptive 48.9, best fixed 48.3). The Triton kernel does not help at this text length.
+
+Co-training on the INT4 cache (`cotrain.csv`). Both new heads start from the second head and train on the same
+30,000 further examples; only the cache the target reads differs. Adaptive tree, budget 16, depth 3, threshold
+0.02, 16 MT-Bench prompts (48-63), 5 runs each:
+
+| head | tau, FP16 cache | tok/s | tau, INT4 cache | tok/s | identical outputs, INT4 |
+|---|---|---|---|---|---|
+| second head, no further training | 2.56 | 50.8 | 2.34 | 45.0 | 10/80 |
+| + 30,000 examples, INT4 cache (co-trained) | 2.64 | 52.4 | 2.44 | 47.1 | 15/80 |
+| + 30,000 examples, FP16 cache (control) | 2.63 | 53.1 | 2.46 | 47.9 | 15/80 |
+
+The extra examples help, but reading the INT4 cache during training does not: on the INT4 cache the control is
+as good as the co-trained head. This is one training run per head on 16 prompts, so small differences mean
+little. The INT4 cache still changes most outputs and is slower than FP16 at this text length.
 
 ### Phase 7 result: our first head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs, `vllm_eagle.csv`)
 
