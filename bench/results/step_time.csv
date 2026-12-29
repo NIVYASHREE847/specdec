@@ -62,3 +62,10 @@ Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,triton,8,6,16384,26.29
 Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,triton,11,6,16384,28.212
 Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,triton,15,6,16384,29.021
 Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,triton,16,6,16384,31.069
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,0,1,all,29.876
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,8,3,8192,38.454
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,15,3,8192,39.811
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,8,4,8192,39.974
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,15,4,8192,41.438
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,8,6,8192,43.08
+Tesla T4 (Colab),Qwen/Qwen2.5-3B-Instruct,triton,15,6,8192,44.601
