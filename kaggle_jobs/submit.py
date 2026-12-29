@@ -80,6 +80,8 @@ def main():
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for rel in source_files():
+            if rel.match("bench/results/*.jsonl") or rel.match("bench/results/*/*.jsonl"):
+                continue  # saved answer texts: large, and no job reads them
             tar.add(ROOT / rel, rel.as_posix())
     data = base64.b64encode(buf.getvalue()).decode()
     with tempfile.TemporaryDirectory() as d:
