@@ -1,0 +1,83 @@
+"""The fast engine must give the same tokens AND the same trees as the readable reference (CPU)."""
+import random
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+
+from tests.test_tree_fuzz import N_PROMPTS, setup  # noqa: E402, F401
+from tree.fast import FastTree  # noqa: E402
+from tree.generate import generate_with_tree  # noqa: E402
+
+
+def log(calls):
+    return lambda new, accepted, rejected: calls.append((list(new), accepted, sorted(rejected)))
+
+
+def test_same_tokens_and_same_trees_as_the_reference(setup):
+    target, head, prompts, want = setup
+    rng, deep = random.Random(1), 0
+    for case in range(40):
+        B, D, thr = rng.randrange(1, 13), rng.randrange(1, 6), rng.choice([0, 0.02, 0.1, 0.4, 1])
+        fast = FastTree(target, head, budget=B, max_depth=D, threshold=thr, max_len=96, buckets=(24, 40))
+        for i in rng.sample(range(N_PROMPTS), 3):  # one engine, several texts: old state must not leak
+            eos = {int(want[i][rng.randrange(24)])} if rng.random() < 0.4 else set()
+            a, b = [], []
+            ref, rs = generate_with_tree(target, head, prompts[i], 24, budget=B, adaptive=True, threshold=thr,
+                                         max_depth=D, depth_cap=B, eos_ids=eos, on_step=log(a))
+            out, st = fast.generate(prompts[i], 24, eos_ids=eos, on_step=log(b))
+            assert out.tolist() == ref.tolist(), (case, i)
+            # near the token limit the reference drafts shorter trees, so compare the steps before it
+            full = [k for k in range(len(a)) if sum(len(x[0]) for x in a[:k]) + D + 1 <= 24]
+            assert [a[k] for k in full] == [b[k] for k in full], (case, i)
+            deep = max([deep, *st.accepted])
+    assert deep >= 4
+
+
+def test_no_drafts_is_plain_greedy(setup):
+    target, _, prompts, want = setup
+    fast = FastTree(target, None, budget=0, max_len=64, buckets=())
+    for p, w in zip(prompts, want):
+        out, st = fast.generate(p, 24)
+        assert out.tolist() == w.tolist()
+        assert st.tau == 1 and st.target_calls == 23
+
+
+def test_small_frontier_is_still_exact(setup):
+    target, head, prompts, want = setup
+    fast = FastTree(target, head, budget=12, max_depth=4, threshold=0, frontier=2, max_len=64)
+    for p, w in zip(prompts, want):
+        assert fast.generate(p, 24)[0].tolist() == w.tolist()
+
+
+def test_limits_and_early_stop(setup):
+    target, head, prompts, want = setup
+    fast = FastTree(target, head, budget=4, max_depth=3, max_len=40)
+    for n in range(0, 8):
+        assert fast.generate(prompts[0], n)[0].tolist() == want[0][:n].tolist()
+    assert len(fast.generate(prompts[0], 24, on_step=lambda *a: False)[0]) == 1
+    with pytest.raises(ValueError):
+        fast.generate(prompts[0], 40)
+
+
+def test_server_streams_the_same_answer_with_the_fast_engine(setup):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from integration import server
+    from tests.test_server import ByteTok
+
+    target, head, _, _ = setup
+    fast = FastTree(target, head, budget=4, max_depth=3, threshold=0.02, max_len=200)
+    body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 20, "stream": True}
+
+    def lines(app):  # ids and times differ between requests
+        text = TestClient(app).post("/v1/chat/completions", json=body).text
+        import json
+        return [json.loads(x[6:]).get("choices") for x in text.splitlines() if x.startswith("data: {")]
+
+    a = lines(server.create_app(target, head, ByteTok(), "m", adaptive=True, budget=4, max_depth=3, threshold=0.02))
+    b = lines(server.create_app(target, head, ByteTok(), "m", generate=fast.generate))
+    content = [["".join(c["delta"].get("content", "") for x in y for c in x)] for y in (a, b)]
+    assert content[0] == content[1] and len(a) > 3

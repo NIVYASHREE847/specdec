@@ -12,13 +12,16 @@ from draft_head.generate import generate_with_head
 from draft_head.model import load_head
 from reference.compare import first_difference, timed, top2_gap
 from reference.specdec import generate_plain
+from tree.fast import FastTree
 from tree.generate import generate_with_tree
 
 
 # name: (method, attention, kv cache)
 ROUTES = {"plain": ("plain", "sdpa", "fp16"), "chain": ("chain", "sdpa", "fp16"), "fixed": ("fixed", "sdpa", "fp16"),
           "adaptive": ("adaptive", "sdpa", "fp16"), "adaptive-kernel": ("adaptive", "kernel", "fp16"),
-          "adaptive-int4": ("adaptive", "kernel", "int4")}
+          "adaptive-int4": ("adaptive", "kernel", "int4"),
+          # tree/fast.py: the whole step recorded as one CUDA graph
+          "fast-plain": ("fast-plain", "graph", "fp16"), "fast": ("fast", "graph", "fp16")}
 
 
 def main(argv=None):
@@ -56,11 +59,18 @@ def main(argv=None):
     rows = []
     for budget in args.budgets:
         for method, attention, kv in (ROUTES[r] for r in args.routes):
-            if method == "plain" and budget != args.budgets[0]:
+            if method in ("plain", "fast-plain") and budget != args.budgets[0]:
                 continue  # plain decoding has no budget; measure it once
             depth = args.max_depth or budget
+            engine = None  # frees the graphs and caches of the previous row
+            if method.startswith("fast"):
+                engine = FastTree(target, head, budget=budget if method == "fast" else 0, max_depth=depth,
+                                  threshold=args.threshold, max_len=2048)
+                engine.warm_up()
 
             def run(p):
+                if engine:
+                    return engine.generate(p, args.max_tokens, eos_ids=eos)
                 if method == "plain":
                     return generate_plain(target, p, args.max_tokens, eos_ids=eos), None
                 if method == "chain":
@@ -88,7 +98,7 @@ def main(argv=None):
                     drafted += sum(st.drafted) if st else 0
             row = dict(timestamp_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                        gpu_name=torch.cuda.get_device_name(), dtype=str(dtype), target=ck["target"],
-                       head=str(args.head), method=method, attention=attention, kv=kv, budget=0 if method == "plain" else budget,
+                       head=str(args.head), method=method, attention=attention, kv=kv, budget=0 if method.endswith("plain") else budget,
                        widths=str(args.widths), max_depth=depth, threshold=args.threshold, first_prompt=args.first_prompt, prompts=len(prompts), max_tokens=args.max_tokens,
                        warmup_runs=2, runs=5, tau=produced / steps if steps else 0,
                        average_nodes=drafted / steps if steps else 0,

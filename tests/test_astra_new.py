@@ -325,6 +325,14 @@ def compare_stub(monkeypatch):
     monkeypatch.setattr(compare, 'generate_plain', plain)
     monkeypatch.setattr(compare, 'generate_with_head', spec('chain'))
     monkeypatch.setattr(compare, 'generate_with_tree', spec('tree'))
+    class Engine:  # tree/fast.py has its own tests
+        def __init__(self, target, head, **kw):
+            self.kw = kw
+        def warm_up(self):
+            pass
+        def generate(self, p, n, **kw):
+            return spec('fast')(None, None, p, n, **self.kw, **kw)
+    monkeypatch.setattr(compare, 'FastTree', Engine)
     monkeypatch.setattr(compare, 'timed', lambda fn, prompts, device: ([fn(p) for p in prompts], 10.0))
     monkeypatch.setattr(compare, 'append_csv', lambda path, fields, data: rows.extend(data))
     return compare, calls, rows
@@ -333,7 +341,8 @@ def compare_stub(monkeypatch):
 def test_compare_routes_plain_metrics_and_prompt_slice(compare_stub):
     compare, calls, rows = compare_stub
     compare.main(['--head', 'unused', '--budgets', '4', '8', '--max-depth', '2', '--first-prompt', '3', '--num-prompts', '2', '--max-tokens', '5'])
-    assert len(rows) == 11
+    assert len(rows) == 14
+    assert {(kw['budget'], kw['max_depth']) for r, _, kw in calls if r == 'fast'} == {(0, 2), (4, 2), (8, 2)}
     plain = rows[0]
     assert (plain['tau'], plain['average_nodes'], plain['identical_outputs'], plain['budget']) == (1, 0, '10/10', 0)
     assert {p for _, p, _ in calls} == {3, 4}

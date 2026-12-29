@@ -55,8 +55,10 @@ class Detokenizer:
         return now[len(before):]
 
 
-def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, **tree_options) -> FastAPI:
+def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, generate=None, **tree_options) -> FastAPI:
+    """generate(ids, max_tokens, eos_ids=, on_step=) runs one request; default: the reference decoder."""
     app = FastAPI()
+    run_tree = generate or (lambda ids, n, **kw: generate_with_tree(target, head, ids, n, **kw, **tree_options))
     gpu = asyncio.Lock()
     device = next(target.parameters()).device
 
@@ -99,7 +101,7 @@ def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, **
 
             def work():
                 try:
-                    out, _ = generate_with_tree(target, head, ids, req.max_tokens, eos_ids=eos, on_step=on_step, **tree_options)
+                    out, _ = run_tree(ids, req.max_tokens, eos_ids=eos, on_step=on_step)
                     send(len(out))
                 except Exception as e:  # goes to the client as an error event, never hidden
                     send(e)
@@ -148,9 +150,13 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", type=int, default=16)
     ap.add_argument("--threshold", type=float, default=0.02)
     ap.add_argument("--max-depth", type=int, default=3)
-    ap.add_argument("--attention", choices=["sdpa", "kernel"], default="kernel", help="kernel = our Triton kernel")
-    ap.add_argument("--kv", choices=["fp16", "int4"], default="fp16", help="int4 is lossy")
+    ap.add_argument("--engine", choices=["fast", "reference"], default="fast",
+                    help="fast = tree/fast.py (CUDA graph), reference = tree/generate.py")
+    ap.add_argument("--attention", choices=["sdpa", "kernel"], default="kernel", help="reference engine only; kernel = our Triton kernel")
+    ap.add_argument("--kv", choices=["fp16", "int4"], default="fp16", help="reference engine only; int4 is lossy")
     args = ap.parse_args(argv)
+    if args.engine == "fast" and args.kv == "int4":
+        ap.error("the INT4 cache needs --engine reference")
 
     import uvicorn
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -160,9 +166,16 @@ def main(argv=None) -> int:
     name = torch.load(args.head, map_location="cpu", weights_only=True)["target"]
     dtype = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
     target = AutoModelForCausalLM.from_pretrained(name, torch_dtype=dtype, attn_implementation="sdpa").cuda().eval()
-    app = create_app(target, load_head(args.head, "cuda", dtype), AutoTokenizer.from_pretrained(name), name,
-                     adaptive=True, budget=args.budget, threshold=args.threshold, max_depth=args.max_depth,
-                     attention=args.attention, kv=args.kv)
+    head, tok = load_head(args.head, "cuda", dtype), AutoTokenizer.from_pretrained(name)
+    options = {"budget": args.budget, "threshold": args.threshold, "max_depth": args.max_depth}
+    if args.engine == "fast":
+        from tree.fast import FastTree
+
+        engine = FastTree(target, head, max_len=4096 + 128, **options)
+        engine.warm_up()
+        app = create_app(target, head, tok, name, generate=engine.generate)
+    else:
+        app = create_app(target, head, tok, name, adaptive=True, attention=args.attention, kv=args.kv, **options)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
