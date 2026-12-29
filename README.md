@@ -16,9 +16,9 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | measured on a T4, see below |
 | 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
 | 4 | Draft head: data, training, evaluation, export | trained on UltraChat examples 0-50,000 on a T4 (101 min); tau is low, see below |
-| 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive does not beat the fixed tree yet, see below |
+| 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive has higher tau than the fixed tree with fewer nodes, about equal speed, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
-| 7 | vLLM export and our own tree server | export loads and runs in vLLM on a T4, but is slower than plain vLLM, see below; tree server not run on a GPU |
+| 7 | vLLM export and our own tree server | export runs in vLLM on a T4: 1.07x plain vLLM for one user, slower for 4 or more, see below; tree server not run on a GPU |
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) is written and CPU-tested, not trained yet.
@@ -72,7 +72,22 @@ Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`)
 
 Second version of the head: 110,000 more examples (`head_train_log_v2.csv`). On the same 80 prompts tau rose
 from 1.713 to 1.905 at k=3 and from 1.727 to 1.948 at k=5; 68 and 70 of 80 outputs are identical. The first
-draft is now accepted 56 % of the time, up from 49 %. The tree and vLLM tables here still use the first head.
+draft is now accepted 56 % of the time, up from 49 %. The tables above still use the first head.
+
+Trees with the second head on 24 MT-Bench prompts not used for tuning (48-71), threshold 0.02, depth 3
+(`tree_v2.csv`). Plain PyTorch decoding: 32.8 tok/s.
+
+| node budget | method | tau | nodes used | tok/s | identical outputs |
+|---|---|---|---|---|---|
+| 8 | fixed | 2.22 | 7.9 | 48.3 | 115/120 |
+| 8 | adaptive | 2.36 | 7.5 | 47.7 | 110/120 |
+| 8 | adaptive, Triton kernel | 2.36 | 7.5 | 45.7 | 115/120 |
+| 16 | fixed | 2.44 | 15.8 | 47.1 | 110/120 |
+| 16 | adaptive | 2.50 | 11.6 | 48.9 | 110/120 |
+| 16 | adaptive, Triton kernel | 2.49 | 11.6 | 47.4 | 115/120 |
+
+At the same budget the adaptive tree has the higher tau and uses fewer nodes. In speed the two trees are
+about equal (best adaptive 48.9, best fixed 48.3). The Triton kernel does not help at this text length.
 
 ### Phase 7 result: our first head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs, `vllm_eagle.csv`)
 
@@ -88,6 +103,16 @@ Speculative decoding is slower than plain vLLM in every case, and more so at lar
 vLLM's log shows 37,023 tokens from 22,907 steps, about 1.6 tokens per step. At batch size 1 a k=4 step
 therefore takes about 36 ms, against 16 ms for a plain step: drafting is expensive next to such a small target.
 Output equality inside vLLM has not been checked.
+
+Second head, same benchmark (`vllm_eagle_v2.csv`), tok/s per request (total tok/s in brackets):
+
+| batch size | plain vLLM | EAGLE k=1 | EAGLE k=2 | EAGLE k=3 |
+|---|---|---|---|---|
+| 1 | 61.2 (61.2) | **65.7 (65.7)** | 62.3 (62.3) | 55.9 (55.9) |
+| 4 | 57.6 (230.3) | 56.2 (212.1) | 51.1 (199.7) | 46.9 (178.1) |
+| 16 | 47.4 (757.1) | 35.9 (542.7) | 31.8 (461.8) | 27.6 (399.3) |
+
+With one user, k=1 is 1.07x plain vLLM. With 4 or 16 users plain vLLM is still faster.
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 
