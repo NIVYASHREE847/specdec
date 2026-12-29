@@ -14,14 +14,15 @@ from pathlib import Path
 import torch
 
 from baseline.benchmark import RESULTS_DIR, append_csv
-from draft_head.model import load_head
+from draft_head.model import DraftHead, HeadConfig, load_head
 from tree.fast import FastTree
 
 
 @torch.inference_mode()
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--head", type=Path, required=True)
+    ap.add_argument("--head", type=Path, help="default: a head with random weights, which takes the same time")
+    ap.add_argument("--target", default="Qwen/Qwen2.5-1.5B-Instruct", help="only used without --head")
     ap.add_argument("--budget", type=int, default=8)
     ap.add_argument("--max-depth", type=int, default=3)
     ap.add_argument("--frontier", type=int)
@@ -32,9 +33,11 @@ def main(argv=None):
     from torch.profiler import ProfilerActivity, profile
     from transformers import AutoModelForCausalLM
 
-    name = torch.load(args.head, map_location="cpu", weights_only=True)["target"]
+    name = torch.load(args.head, map_location="cpu", weights_only=True)["target"] if args.head else args.target
     target = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.float16).cuda().eval()
-    e = FastTree(target, load_head(args.head, "cuda", torch.float16), budget=args.budget, max_depth=args.max_depth,
+    head = (load_head(args.head, "cuda", torch.float16) if args.head
+            else DraftHead(HeadConfig.from_target(target.config)).to("cuda", torch.float16).eval())
+    e = FastTree(target, head, budget=args.budget, max_depth=args.max_depth,
                  frontier=args.frontier, max_len=2048, attention=args.attention)
     e._prefill(torch.randint(0, 50_000, (args.prompt_tokens,), device="cuda"))
     e._record(512)
