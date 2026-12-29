@@ -341,8 +341,9 @@ def compare_stub(monkeypatch):
 def test_compare_routes_plain_metrics_and_prompt_slice(compare_stub):
     compare, calls, rows = compare_stub
     compare.main(['--head', 'unused', '--budgets', '4', '8', '--max-depth', '2', '--first-prompt', '3', '--num-prompts', '2', '--max-tokens', '5'])
-    assert len(rows) == 14
+    assert len(rows) == 16
     assert {(kw['budget'], kw['max_depth']) for r, _, kw in calls if r == 'fast'} == {(0, 2), (4, 2), (8, 2)}
+    assert {kw["attention"] for r, _, kw in calls if r == "fast"} == {"torch", "triton"}
     plain = rows[0]
     assert (plain['tau'], plain['average_nodes'], plain['identical_outputs'], plain['budget']) == (1, 0, '10/10', 0)
     assert {p for _, p, _ in calls} == {3, 4}

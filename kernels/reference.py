@@ -6,6 +6,25 @@ import torch
 from kernels.quant import QuantKV, dequantize_kv
 
 
+def static_tree_attention_ref(q, K, V, n, tree_mask):
+    """Static cache attention; require 0 <= n <= CAP - M. Empty rows return zero."""
+    M, D = q.shape[-2:]
+    cols = torch.arange(K.shape[1], device=q.device)
+    live = cols < n + M
+    step = (cols - n).clamp(0, M - 1)
+    allowed = (cols < n)[None] | (live[None] & tree_mask[:, step])
+    dtype = torch.float64 if q.dtype == torch.float64 else torch.float32
+    r = q.shape[0] // K.shape[0]
+    # Mask before matmul: zero probabilities alone do not suppress NaN values.
+    k = K.to(dtype).masked_fill(~live[None, :, None], 0).repeat_interleave(r, 0)
+    v = V.to(dtype).masked_fill(~live[None, :, None], 0).repeat_interleave(r, 0)
+    scores = (q.to(dtype) @ k.transpose(-1, -2)) * D ** -0.5
+    scores = scores.masked_fill(~allowed, -torch.inf)
+    scores = torch.where(allowed.any(-1)[None, :, None], scores, 0)
+    p = scores.softmax(-1).masked_fill(~allowed, 0)
+    return (p @ v).to(q.dtype)
+
+
 def tree_attention_ref(q, k, v, tree_mask, quant: QuantKV | None = None):
     """Attention of M tree tokens over [quantized prefix | FP16 prefix | tree tokens].
 

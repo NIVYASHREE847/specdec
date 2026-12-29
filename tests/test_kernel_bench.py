@@ -6,6 +6,19 @@ from kernels.bench import make_inputs, torch_attention  # noqa: E402
 from kernels.reference import tree_attention_ref  # noqa: E402
 
 
+@pytest.mark.parametrize("n,M", [(512, 17), (2048, 33)])
+def test_static_benchmark_torch_route(n, M):
+    from kernels.bench import torch_static_attention
+    from kernels.reference import static_tree_attention_ref
+    torch.manual_seed(4)
+    q = torch.randn(4, M, 16)
+    k, v = torch.randn(2, 4096, 16), torch.randn(2, 4096, 16)
+    mask = torch.rand(M, M) > 0.5
+    nt = torch.tensor(n)
+    torch.testing.assert_close(torch_static_attention(q, k, v, nt, mask),
+                               static_tree_attention_ref(q, k, v, nt, mask))
+
+
 @pytest.mark.parametrize("batch,cache,tree", [(1, 128, 1), (2, 192, 7), (1, 512, 16)])
 def test_torch_route_matches_reference(batch, cache, tree):
     q, mask, inputs, mb = make_inputs(batch, cache, tree, "cpu", torch.float32)

@@ -73,7 +73,7 @@ class _Layer:
         self.K = torch.zeros(hkv, cap, d, device=device, dtype=dtype)
         self.V = torch.zeros_like(self.K)
 
-    def __call__(self, x, cos, sin, cols, blocked):
+    def __call__(self, x, cos, sin, cols, blocked, static=None):
         """x [M, H]; cols [M] cache columns to write; blocked [M, S], True = may not attend."""
         norm1, wq, wk, wv, wo, norm2, gate, up, down = self.m
         M, S = blocked.shape
@@ -83,11 +83,19 @@ class _Layer:
         v = wv(n).view(M, self.hkv, self.d).transpose(0, 1)
         self.K.index_copy_(1, cols, k)
         self.V.index_copy_(1, cols, v)
-        r = self.hq // self.hkv  # r query heads share one KV head: fold them into the rows
-        s = (q.reshape(self.hkv, r * M, self.d) * self.d ** -0.5) @ self.K[:, :S].transpose(1, 2)
-        s = s if s.dtype == torch.float64 else s.float()
-        s = s.view(self.hkv, r, M, S).masked_fill(blocked, -math.inf).softmax(-1).to(x.dtype)
-        a = s.view(self.hkv, r * M, S) @ self.V[:, :S]
+        if static is not None:
+            n, mask = static
+            if q.is_cuda:
+                from kernels.static_tree_attention import static_tree_attention
+            else:
+                from kernels.reference import static_tree_attention_ref as static_tree_attention
+            a = static_tree_attention(q, self.K[:, :S], self.V[:, :S], n, mask)
+        else:
+            r = self.hq // self.hkv  # r query heads share one KV head: fold them into the rows
+            s = (q.reshape(self.hkv, r * M, self.d) * self.d ** -0.5) @ self.K[:, :S].transpose(1, 2)
+            s = s if s.dtype == torch.float64 else s.float()
+            s = s.view(self.hkv, r, M, S).masked_fill(blocked, -math.inf).softmax(-1).to(x.dtype)
+            a = s.view(self.hkv, r * M, S) @ self.V[:, :S]
         x = x + wo(a.view(self.hq, M, self.d).transpose(0, 1).reshape(M, -1))
         n = norm2(x)
         return x + down(torch.nn.functional.silu(gate(n)) * up(n))
@@ -95,14 +103,18 @@ class _Layer:
 
 class FastTree:
     def __init__(self, target, head, *, budget=16, max_depth=3, threshold=0.02, max_len=4096,
-                 frontier=None, buckets=(512, 1024, 2048), graphs=None):
+                 frontier=None, buckets=(512, 1024, 2048), graphs=None, attention="torch"):
         """budget=0 gives plain greedy decoding with the same engine (the fair 'no drafts' control).
 
         frontier: how many nodes per level the head may expand (default: all, like the reference).
         graphs: record CUDA graphs; default on a GPU.
+        attention: torch or triton for target verification only (CPU uses the reference).
         """
         if budget < 0 or max_depth < 1 or not 0 <= threshold <= 1 or max_len < budget + max_depth + 3:
             raise ValueError("invalid tree limits")
+        if attention not in ("torch", "triton"):
+            raise ValueError("attention must be torch or triton")
+        self.attention = attention
         c, p = target.config, next(target.parameters())
         dev, dt = p.device, p.dtype
         self.dev, self.B, self.D, self.max_len = dev, budget, max_depth, max_len
@@ -145,11 +157,12 @@ class FastTree:
         return self.max_len - self.B - self.W
 
     # ---- forward passes ----
-    def _target(self, tokens, pos, cols, blocked):
+    def _target(self, tokens, pos, cols, blocked, verify=False):
+        static = (self.n, ~blocked.index_select(1, cols)) if verify and self.attention == "triton" else None
         x = self.embed(tokens)
         cos, sin = self.rope[0][pos], self.rope[1][pos]
         for layer in self.layers:
-            x = layer(x, cos, sin, cols, blocked)
+            x = layer(x, cos, sin, cols, blocked, static)
         return self.norm(x)
 
     def _head(self, feat, tokens, pos, cols, blocked):
@@ -206,14 +219,14 @@ class FastTree:
         cols = n + torch.arange(1 + B, device=dev)
         blocked = (torch.arange(S, device=dev) > n).repeat(1 + B, 1)
         if not B:
-            tok = self._scores(self._target(self.anchor, n[None], cols, blocked)).argmax(-1)
+            tok = self._scores(self._target(self.anchor, n[None], cols, blocked, verify=True)).argmax(-1)
             self.anchor.copy_(tok); self.n.add_(1)
             self.out.copy_(torch.cat([tok.new_zeros(1), tok, tok.new_zeros(W - 1)]))
             return
         tok, score, depth, anc = self._draft(S)
         blocked[1:].index_copy_(1, cols[1:], ~anc)
         blocked[0].index_fill_(0, cols[1:], True)
-        h = self._target(torch.cat([self.anchor, tok]), n + torch.cat([depth.new_zeros(1), depth]), cols, blocked)
+        h = self._target(torch.cat([self.anchor, tok]), n + torch.cat([depth.new_zeros(1), depth]), cols, blocked, verify=True)
         best = self._scores(h).argmax(-1)
         # A node's parent row: its deepest strict ancestor, or the anchor (row 0).
         rows = torch.arange(B, device=dev)

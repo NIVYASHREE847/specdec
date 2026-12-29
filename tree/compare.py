@@ -21,7 +21,8 @@ ROUTES = {"plain": ("plain", "sdpa", "fp16"), "chain": ("chain", "sdpa", "fp16")
           "adaptive": ("adaptive", "sdpa", "fp16"), "adaptive-kernel": ("adaptive", "kernel", "fp16"),
           "adaptive-int4": ("adaptive", "kernel", "int4"),
           # tree/fast.py: the whole step recorded as one CUDA graph
-          "fast-plain": ("fast-plain", "graph", "fp16"), "fast": ("fast", "graph", "fp16")}
+          "fast-plain": ("fast-plain", "graph", "fp16"), "fast": ("fast", "graph", "fp16"),
+          "fast-kernel": ("fast", "triton", "fp16")}
 
 
 def main(argv=None):
@@ -66,7 +67,8 @@ def main(argv=None):
             engine = None  # frees the graphs and caches of the previous row
             if method.startswith("fast"):
                 engine = FastTree(target, head, budget=budget if method == "fast" else 0, max_depth=depth,
-                                  threshold=args.threshold, frontier=args.frontier, max_len=2048)
+                                  threshold=args.threshold, frontier=args.frontier, max_len=2048,
+                                  attention="triton" if attention == "triton" else "torch")
                 engine.warm_up()
 
             def run(p):

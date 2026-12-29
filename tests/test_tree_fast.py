@@ -15,6 +15,19 @@ def log(calls):
     return lambda new, accepted, rejected: calls.append((list(new), accepted, sorted(rejected)))
 
 
+@pytest.mark.parametrize("budget", [0, 16, 32])
+def test_triton_cpu_matches_torch(setup, budget):
+    target, head, prompts, _ = setup
+    engines = [FastTree(target, head, budget=budget, max_depth=3, max_len=96,
+                        buckets=(48, 64), attention=a) for a in ("torch", "triton")]
+    for prompt in prompts[:3]:
+        logs = [[], []]
+        results = [e.generate(prompt, 24, on_step=log(l)) for e, l in zip(engines, logs)]
+        assert results[0][0].tolist() == results[1][0].tolist()
+        assert results[0][1] == results[1][1]
+        assert logs[0] == logs[1]
+
+
 def test_same_tokens_and_same_trees_as_the_reference(setup):
     target, head, prompts, want = setup
     rng, deep = random.Random(1), 0

@@ -40,6 +40,17 @@ def torch_attention(q, k, v, tree_mask, quant=None):
     return F.scaled_dot_product_attention(q, k.repeat_interleave(r, 1), v.repeat_interleave(r, 1), attn_mask=mask)
 
 
+def torch_static_attention(q, K, V, n, tree_mask):
+    """The fast engine's torch verification route over the capacity bucket."""
+    HQ, M, D = q.shape
+    HKV, CAP, _ = K.shape
+    cols = torch.arange(CAP, device=q.device)
+    allowed = (cols < n)[None] | ((cols < n + M)[None] & tree_mask[:, (cols - n).clamp(0, M - 1)])
+    scores = (q.reshape(HKV, -1, D) * D ** -0.5) @ K.transpose(1, 2)
+    p = scores.float().view(HKV, HQ // HKV, M, CAP).masked_fill(~allowed, -torch.inf).softmax(-1).to(q.dtype)
+    return (p.view(HKV, -1, CAP) @ V).view(HQ, M, D)
+
+
 def make_inputs(batch: int, cache: int, tree: int, device: str, dtype=torch.float16):
     """Return (q, tree_mask, {"fp16": (k, v, None), "int4": (k, v, quant)}, cache size in MB)."""
     if cache <= WINDOW or (cache - WINDOW) % GROUP:
@@ -109,6 +120,28 @@ def main(argv=None) -> int:
                             med, min(ms), max(ms), base / med, mb[kind]])))
                         print(f"bs={batch:<3} cache={cache:<5} {name}_{kind:<5} {med:8.3f} ms  {base / med:5.2f}x  "
                               f"{mb[kind]:7.1f} MB", flush=True)
+    from kernels.static_tree_attention import static_tree_attention
+    # Batch one, FP16 for T4; include the non-power-of-two verification sizes.
+    for M in (17, 33):
+        for length in (512, 2048):
+            q = torch.randn(HQ, M, D, device="cuda", dtype=torch.float16)
+            k = torch.randn(HKV, 4096, D, device="cuda", dtype=q.dtype)
+            v = torch.randn_like(k)
+            n = torch.tensor(length, device="cuda", dtype=torch.int64)
+            mask = torch.ones(M, M, device="cuda", dtype=torch.bool).tril()
+            want = torch_static_attention(q, k, v, n, mask)
+            torch.testing.assert_close(static_tree_attention(q, k, v, n, mask), want, atol=5e-3, rtol=5e-3)
+            base = None
+            for name, fn in (("torch_static", torch_static_attention), ("triton_static", static_tree_attention)):
+                ms = time_calls(lambda: fn(q, k, v, n, mask), args.runs, args.calls, args.warmup)
+                med = statistics.median(ms)
+                base = base or med
+                mb = (k.numel() + v.numel()) * k.element_size() / 2**20
+                rows.append(dict(zip(FIELDS, [
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), torch.cuda.get_device_name(),
+                    name, 1, M, length, args.warmup, args.runs, args.calls,
+                    med, min(ms), max(ms), base / med, mb])))
+                print(f"{name} M={M} n={length} CAP=4096 {med:.3f} ms {base / med:.2f}x", flush=True)
     append_csv(args.out, FIELDS, rows)
     print(f"appended {len(rows)} rows to {args.out}")
     return 0

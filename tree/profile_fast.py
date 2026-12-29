@@ -25,6 +25,7 @@ def main(argv=None):
     ap.add_argument("--budget", type=int, default=8)
     ap.add_argument("--max-depth", type=int, default=3)
     ap.add_argument("--frontier", type=int)
+    ap.add_argument("--attention", choices=["torch", "triton"], default="torch")
     ap.add_argument("--prompt-tokens", type=int, default=200)
     ap.add_argument("--out", type=Path, default=RESULTS_DIR / "fast_profile.csv")
     args = ap.parse_args(argv)
@@ -34,7 +35,7 @@ def main(argv=None):
     name = torch.load(args.head, map_location="cpu", weights_only=True)["target"]
     target = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.float16).cuda().eval()
     e = FastTree(target, load_head(args.head, "cuda", torch.float16), budget=args.budget, max_depth=args.max_depth,
-                 frontier=args.frontier, max_len=2048)
+                 frontier=args.frontier, max_len=2048, attention=args.attention)
     e._prefill(torch.randint(0, 50_000, (args.prompt_tokens,), device="cuda"))
     e._record(512)
 
@@ -45,7 +46,7 @@ def main(argv=None):
             times.append(1000 * (time.perf_counter() - t))
         return statistics.median(times[5:])
 
-    base = dict(target=name, budget=args.budget, max_depth=args.max_depth, frontier=args.frontier or "all")
+    base = dict(target=name, budget=args.budget, max_depth=args.max_depth, frontier=args.frontier or "all", attention=args.attention)
     rows = [dict(base, what="whole step, graph", launches="", ms=clock(e.recorded[512].replay))]
     rows.append(dict(base, what="whole step, no graph", launches="", ms=clock(lambda: e._step(512))))
     drafting = clock(lambda: e._draft(512))
