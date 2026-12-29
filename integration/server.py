@@ -153,7 +153,9 @@ def main(argv=None) -> int:
     ap.add_argument("--max-depth", type=int, default=3)
     ap.add_argument("--engine", choices=["fast", "reference"], default="fast",
                     help="fast = tree/fast.py (CUDA graph), reference = tree/generate.py")
-    ap.add_argument("--attention", choices=["sdpa", "kernel"], default="kernel", help="reference engine only; kernel = our Triton kernel")
+    ap.add_argument("--draft-vocab", help="fast engine: token ids from draft_head.vocab, drafts use only these")
+    ap.add_argument("--draft-vocab-size", type=int, help="use only the first N of them")
+    ap.add_argument("--attention", choices=["sdpa", "kernel"], default="kernel", help="kernel = our Triton kernel")
     ap.add_argument("--kv", choices=["fp16", "int4"], default="fp16", help="reference engine only; int4 is lossy")
     args = ap.parse_args(argv)
     if args.engine == "fast" and args.kv == "int4":
@@ -172,7 +174,10 @@ def main(argv=None) -> int:
     if args.engine == "fast":
         from tree.fast import FastTree
 
-        engine = FastTree(target, head, max_len=4096 + args.budget + args.max_depth + 1, **options)
+        vocab = torch.load(args.draft_vocab, weights_only=True)[:args.draft_vocab_size] if args.draft_vocab else None
+
+        engine = FastTree(target, head, max_len=4096 + args.budget + args.max_depth + 1,
+                          attention="triton" if args.attention == "kernel" else "torch", draft_vocab=vocab, **options)
         engine.warm_up()
         app = create_app(target, head, tok, name, max_model_len=engine.capacity, generate=engine.generate)
     else:
