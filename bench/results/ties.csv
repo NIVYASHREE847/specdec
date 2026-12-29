@@ -1,0 +1,6 @@
+engine,dataset,index,token,top2_gap,split_is_top2,plain_token,engine_token
+tree,mt_bench,0,74,0.0,True,' local',' h'
+tree,mt_bench,2,3,0.0156,True,'Rev','Breaking'
+tree,mt_bench,3,175,0.0,True,' particular',' specific'
+tree,mt_bench,7,142,0.0156,True,' towards',' in'
+tree,gsm8k,19,50,0.0156,True,' answering',' the'

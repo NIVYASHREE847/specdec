@@ -127,6 +127,10 @@ A second race on Colab with the tuned tree (depth 3, 32,768 words, Triton kernel
 (`colab_race_1.5b.csv`). Plain vLLM varied from 49 to 57 tok/s in that session, so its speedups (1.59x to 1.92x) are
 less certain. The session ended before the last vLLM pass; the numbers were copied from the notebook output.
 
+- Differing text (`ties.csv`, `python -m bench.ties`): in the Kaggle race 5 of 60 answers differ from plain vLLM. In all
+  five, the first differing token is one of the target's two best tokens and their FP16 scores are equal or one
+  rounding step (0.0156) apart. So these are ties decided by rounding, not wrong tokens. After a tie the texts continue
+  differently, so "identical output" holds only up to FP16 ties.
 - The engine serves one request at a time. With several users plain vLLM has the higher total speed.
 - The T4 was at its power limit in these runs. vLLM ran at a lower clock (900-1,035 MHz) than our engine
   (1,365-1,440 MHz), which is part of the measured difference.
