@@ -1,0 +1,30 @@
+#!/bin/bash
+# Tune the fast tree engine, then race it against plain vLLM. For a Colab T4:
+#   !rm -rf specdec; git clone -q --single-branch -b phases-3-8 https://github.com/NIVYASHREE847/specdec.git; bash specdec/colab/race.sh
+# STAGE=tune or STAGE=race runs only one part. TREE="..." sets the raced tree.
+cd "$(dirname "$0")/.." || exit 1
+P=/tmp/venv/bin/python; M=Qwen/Qwen2.5-1.5B-Instruct; V=checkpoints/draft_vocab.pt; HEAD=/tmp/heads/head_1.5b.pt
+nvidia-smi --query-gpu=name --format=csv,noheader
+if [ ! -x $P ]; then
+  pip install -q uv && uv venv -q --seed --python 3.11 /tmp/venv
+  uv pip install -q --python $P -r requirements-gpu.lock.txt && uv pip uninstall -q --python $P hf-xet
+fi
+if [ ! -f $HEAD ]; then
+  git clone -q --single-branch -b draft-heads https://github.com/NIVYASHREE847/specdec.git /tmp/heads
+  (cd /tmp/heads && cat head_1.5b.pt.part* > head_1.5b.pt && sha256sum -c --ignore-missing SHA256SUMS) || exit 1
+fi
+$P -m common.fetch $M 2>&1 | tail -1
+[ -f $V ] || $P -m draft_head.vocab --out $V 2>&1 | grep -E "cover|saved|Error"
+C="$P -m tree.compare --head $HEAD --threshold 0.02 --draft-vocab $V"
+short() { grep -oE "'(method|attention|budget|max_depth|draft_vocab|tau|tokens_s|identical_outputs)': [^,}]*|Error.*" | sed "s/'//g" | paste -sd' ' | sed 's/ method/\nmethod/g'; }
+if [ "$STAGE" != race ]; then
+  T="$C --routes fast-kernel --first-prompt 40 --num-prompts 8 --out bench/results/tree_fast_tuning3.csv"
+  for d in 3 4 6; do $T --draft-vocab-size 8192 --budgets 8 15 --max-depth $d 2>&1 | short; done
+  $T --draft-vocab-size 16384 --budgets 8 15 --max-depth 4 2>&1 | short
+  echo "TUNING DONE"
+fi
+if [ "$STAGE" != tune ]; then
+  TREE=${TREE:---budget 8 --max-depth 4 --draft-vocab-size 8192}
+  $P -m bench.suite --engines vllm-plain tree vllm-plain --head $HEAD --tree-args="$TREE --draft-vocab $V" 2>&1 | grep -E "identical|Error|error"
+  echo "RACE DONE"
+fi
