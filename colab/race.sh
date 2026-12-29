@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tune the fast tree engine, then race it against plain vLLM. For a Colab T4:
 #   !rm -rf specdec; git clone -q --single-branch -b phases-3-8 https://github.com/NIVYASHREE847/specdec.git; bash specdec/colab/race.sh
-# STAGE=tune or STAGE=race runs only one part. TREE="..." sets the raced tree. SIZE=3B uses the 3B model.
+# STAGE=setup, tune or race runs only one part. TREE="..." sets the raced tree. SIZE=3B uses the 3B model.
 cd "$(dirname "$0")/.." || exit 1
 P=/tmp/venv/bin/python; SIZE=${SIZE:-1.5B}; M=Qwen/Qwen2.5-$SIZE-Instruct; V=checkpoints/draft_vocab.pt; H=head_${SIZE,,}.pt; HEAD=/tmp/heads/$H
 nvidia-smi --query-gpu=name --format=csv,noheader
@@ -17,6 +17,7 @@ $P -m common.fetch $M 2>&1 | tail -1
 [ -f $V ] || $P -m draft_head.vocab --target $M --out $V 2>&1 | grep -E "cover|saved|Error"
 C="$P -m tree.compare --head $HEAD --threshold 0.02 --draft-vocab $V"
 short() { grep -oE "'(method|attention|budget|max_depth|draft_vocab|tau|tokens_s|identical_outputs)': [^,}]*|Error.*" | sed "s/'//g" | paste -sd' ' | sed 's/ method/\nmethod/g'; }
+[ "$STAGE" = setup ] && exit 0
 if [ "$STAGE" != race ]; then
   T="$C --routes fast-kernel --first-prompt 40 --num-prompts 8 --out bench/results/tree_fast_tuning3.csv"
   for d in 3 4 6; do $T --draft-vocab-size 8192 --budgets 8 15 --max-depth $d 2>&1 | short; done
