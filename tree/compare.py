@@ -31,6 +31,7 @@ def main(argv=None):
     ap.add_argument("--widths", type=int, nargs="+", default=[4, 2, 2, 1])
     ap.add_argument("--threshold", type=float, default=0.05)
     ap.add_argument("--max-depth", type=int, default=0, help="longest path of the trees; 0 = same as the budget")
+    ap.add_argument("--frontier", type=int, help="fast route: most nodes per level that the head expands (default: all)")
     ap.add_argument("--routes", nargs="+", default=list(ROUTES), choices=list(ROUTES))
     ap.add_argument("--first-prompt", type=int, default=0, help="tune on other prompts than you report on")
     ap.add_argument("--num-prompts", type=int, default=8)
@@ -65,7 +66,7 @@ def main(argv=None):
             engine = None  # frees the graphs and caches of the previous row
             if method.startswith("fast"):
                 engine = FastTree(target, head, budget=budget if method == "fast" else 0, max_depth=depth,
-                                  threshold=args.threshold, max_len=2048)
+                                  threshold=args.threshold, frontier=args.frontier, max_len=2048)
                 engine.warm_up()
 
             def run(p):
@@ -99,7 +100,7 @@ def main(argv=None):
             row = dict(timestamp_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                        gpu_name=torch.cuda.get_device_name(), dtype=str(dtype), target=ck["target"],
                        head=str(args.head), method=method, attention=attention, kv=kv, budget=0 if method.endswith("plain") else budget,
-                       widths=str(args.widths), max_depth=depth, threshold=args.threshold, first_prompt=args.first_prompt, prompts=len(prompts), max_tokens=args.max_tokens,
+                       widths=str(args.widths), max_depth=depth, frontier=args.frontier or "all", threshold=args.threshold, first_prompt=args.first_prompt, prompts=len(prompts), max_tokens=args.max_tokens,
                        warmup_runs=2, runs=5, tau=produced / steps if steps else 0,
                        average_nodes=drafted / steps if steps else 0,
                        tokens_s=statistics.median(speeds), identical_outputs=f"{same}/{5 * len(prompts)}")

@@ -38,6 +38,27 @@ def _target_rope(model, length, device, dtype):
     return cos[0, :, :half].clone(), sin[0, :, :half].clone()
 
 
+def top_scores(logits, k, chunk=400):
+    """Exactly logits.log_softmax(-1).topk(k), but it reads the big matrix only twice.
+
+    topk makes many passes over all 152,000 scores. Split them into chunks instead: the k best scores
+    can only be in the k chunks with the highest maximum. So one max per chunk, then two small topk.
+    """
+    M, V = logits.shape
+    exact = logits if logits.dtype == torch.float64 else logits.float()  # FP16 to FP32 loses nothing
+    total = exact.logsumexp(-1, keepdim=True)
+    if V <= chunk * k:
+        values, ids = exact.topk(k, -1)
+        return values - total, ids
+    if V % chunk:
+        logits = torch.nn.functional.pad(logits, (0, chunk - V % chunk), value=-math.inf)
+    blocks = logits.view(M, -1, chunk)
+    best = blocks.amax(-1).topk(k, -1).indices
+    values, i = blocks.gather(1, best[..., None].expand(M, k, chunk)).flatten(1).topk(k, -1)
+    ids = best.gather(1, i // chunk) * chunk + i % chunk
+    return values.to(total.dtype) - total, ids
+
+
 def _rotate(x, cos, sin):  # x [heads, M, D]
     a, b = x.chunk(2, -1)
     return torch.cat([a * cos - b * sin, b * cos + a * sin], -1)
@@ -136,8 +157,7 @@ class FastTree:
         return self.hlayer(x, self.hrope[0][pos], self.hrope[1][pos], cols, blocked)
 
     def _scores(self, h):
-        x = self.lm_head(h.to(self.lm_head.weight.dtype))
-        return x if x.dtype == torch.float64 else x.float()
+        return self.lm_head(h.to(self.lm_head.weight.dtype))
 
     # ---- one step ----
     def _draft(self, S):
@@ -154,8 +174,8 @@ class FastTree:
         anc, seen = eye.new_zeros(1, N), eye.new_zeros(1, D * F)
         T, P, A = [], [], []
         for d in range(1, D + 1):
-            s, t = (self._scores(feat).log_softmax(-1) + score[:, None]).topk(k, -1)
-            s, i = s.flatten().topk(min(B, s.numel()))
+            s, t = top_scores(self._scores(feat), k)
+            s, i = (s + score[:, None]).flatten().topk(min(B, s.numel()))
             row, tok = i // k, t.flatten()[i]
             if len(s) < B:  # tiny vocabularies only
                 pad = B - len(s)

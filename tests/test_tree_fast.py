@@ -81,3 +81,15 @@ def test_server_streams_the_same_answer_with_the_fast_engine(setup):
     b = lines(server.create_app(target, head, ByteTok(), "m", generate=fast.generate))
     content = [["".join(c["delta"].get("content", "") for x in y for c in x)] for y in (a, b)]
     assert content[0] == content[1] and len(a) > 3
+
+
+@pytest.mark.parametrize("V,k", [(151, 5), (4000, 8), (4001, 8), (9999, 16)])
+def test_top_scores_equals_log_softmax_topk(V, k):
+    from tree.fast import top_scores
+
+    x = torch.randn(6, V, generator=torch.Generator().manual_seed(V)) * 5
+    x[0, 100:100 + k] = torch.arange(k) + 50.0  # all winners in one chunk
+    values, ids = top_scores(x, k)
+    want = x.log_softmax(-1).topk(k, -1)
+    torch.testing.assert_close(values, want.values)
+    assert ids.tolist() == want.indices.tolist()
