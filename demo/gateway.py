@@ -32,6 +32,9 @@ class RaceInput(BaseModel):
 
 def create_app() -> FastAPI:
     app = FastAPI()
+    engine = os.getenv("OPTIMIZED_ENGINE", "tree")
+    if engine not in ("tree", "vllm-eagle"):
+        raise ValueError("invalid OPTIMIZED_ENGINE")
     registry = CollectorRegistry()
     tokens = Counter("demo_output_tokens", "Exact successful completion tokens from usage", ["side"], registry=registry)
     ttft = Histogram("demo_ttft_seconds", "Time to first nonempty text", ["side"], registry=registry)
@@ -46,6 +49,10 @@ def create_app() -> FastAPI:
     async def index():
         return FileResponse(Path(__file__).parent / "static" / "index.html")
 
+    @app.get("/api/config")
+    async def config():
+        return {"optimized_engine": engine}
+
     @app.get("/health")
     async def health():
         # Gateway liveness only: a backend may be unavailable and the other still usable.
@@ -59,7 +66,6 @@ def create_app() -> FastAPI:
         start = time.perf_counter()
         first = None
         count = None
-        chunks = 0
         accepted = rejected = 0
         saw_annotations = False
         done = False
@@ -81,7 +87,7 @@ def create_app() -> FastAPI:
                     if not isinstance(text, str):
                         raise ValueError("invalid content")
                     event = {"type": "token", "side": side, "text": text}
-                    if "specdec" in delta:
+                    if "specdec" in delta and engine == "tree":
                         annotations = delta["specdec"]
                         if not isinstance(annotations, list) or any(
                             not isinstance(x, dict) or not isinstance(x.get("text"), str)
@@ -91,7 +97,7 @@ def create_app() -> FastAPI:
                         event["specdec"] = annotations
                         accepted += sum(x["accepted"] for x in annotations)
                         saw_annotations = True
-                    if "rejected" in delta:
+                    if "rejected" in delta and engine == "tree":
                         values = delta["rejected"]
                         if not isinstance(values, list) or any(not isinstance(x, str) for x in values):
                             raise ValueError("invalid rejected annotations")
@@ -100,11 +106,14 @@ def create_app() -> FastAPI:
                         saw_annotations = True
                     if text:
                         first = first or time.perf_counter()
-                        chunks += 1
+                    usage = data.get("usage")
                     if text or "specdec" in event or "rejected" in event:
-                        event["live_estimate"] = chunks / (time.perf_counter() - start) if chunks else None
+                        # With continuous_usage_stats every chunk carries the exact count so far.
+                        n = (usage or {}).get("completion_tokens")
+                        if type(n) is int and n > 0:
+                            event["live_tokens_per_second"] = n / (time.perf_counter() - start)
                         await queue.put(event)
-                    if data.get("usage") is not None:
+                    if usage is not None and not choices:  # the final usage chunk
                         count = data["usage"].get("completion_tokens")
                         if type(count) is not int or count < 0:
                             raise ValueError("invalid completion_tokens in usage")
@@ -142,6 +151,7 @@ def create_app() -> FastAPI:
                 "optimized": os.getenv("OPTIMIZED_URL", "http://127.0.0.1:8001")}
         payload = chat_payload(os.getenv("MODEL", "Qwen/Qwen2.5-1.5B-Instruct"),
                                body.prompt, body.max_tokens, ignore_eos=False)
+        payload["stream_options"]["continuous_usage_stats"] = True  # for the live meters
 
         async def stream():
             queue = asyncio.Queue(maxsize=64)
@@ -159,6 +169,7 @@ def create_app() -> FastAPI:
                             continue
                         if event["type"] in ("stats", "error"):
                             finished += 1
+                        event["optimized_engine"] = engine
                         yield "data: " + json.dumps(event, allow_nan=False) + "\n\n"
                 finally:
                     # StreamingResponse cancels this generator on browser disconnect.

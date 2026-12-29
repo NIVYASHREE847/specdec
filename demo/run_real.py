@@ -3,11 +3,12 @@
     python -m demo.run_real --head checkpoints/head/last.pt          # run test races, save them, stop
     python -m demo.run_real --head checkpoints/head/last.pt --hold   # keep it running on port 8080
 
-GPU 0: plain vLLM. GPU 1: our tree server. The races go through the same gateway as the web page.
+GPU 0: plain vLLM. GPU 1: our tree server or our EAGLE head inside vLLM. The races go through the same gateway as the web page.
 Each finished race becomes one line in bench/results/demo_races.jsonl.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 import argparse
 import json
 import os
@@ -57,30 +58,50 @@ def race(url: str, prompt: str, max_tokens: int) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--head", type=Path, required=True)
+    ap.add_argument("--head", type=Path)
+    ap.add_argument("--optimized", choices=["tree", "vllm-eagle"], default="tree")
+    ap.add_argument("--head-vllm", type=Path)
+    ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--tree-args", default="--budget 16 --threshold 0.02 --max-depth 3")
     ap.add_argument("--max-tokens", type=int, default=200)
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--hold", action="store_true", help="keep the demo running until Ctrl+C")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR / "demo_races.jsonl")
     args = ap.parse_args(argv)
+    if args.optimized == "tree" and not args.head:
+        ap.error("tree needs --head")
+    if args.optimized == "vllm-eagle" and not args.head_vllm:
+        ap.error("vllm-eagle needs --head-vllm")
+    if args.k < 1:
+        ap.error("--k must be positive")
     tree = argparse.Namespace(head=args.head, port=8001, tree_args=args.tree_args)
-    vllm = opt = gate = None
+    cleanup = ExitStack()
     try:
         vllm = serve.start(serve.ServeConfig(port=8000, gpu=0))
-        opt = start_tree(tree, gpu_index=1)
+        cleanup.callback(serve.stop, 8000, vllm)
+        if args.optimized == "tree":
+            opt = start_tree(tree, gpu_index=1)
+            cleanup.callback(stop_tree, opt)
+        else:
+            extra = ["--speculative-config", json.dumps({"method": "eagle", "model": str(args.head_vllm),
+                                                       "num_speculative_tokens": args.k})]
+            opt = serve.start(serve.ServeConfig(port=8001, gpu=1, extra_args=extra))
+            cleanup.callback(serve.stop, 8001, opt)
         gate = subprocess.Popen([sys.executable, "-m", "uvicorn", "demo.gateway:app", "--host", "127.0.0.1", "--port", str(args.port),
                                  "--log-level", "warning"], cwd=serve.REPO_ROOT,
                                 env={**os.environ, "BASELINE_URL": serve.base_url(8000), "OPTIMIZED_URL": serve.base_url(8001),
-                                     "MODEL": serve.DEFAULT_MODEL})
+                                     "MODEL": serve.DEFAULT_MODEL, "OPTIMIZED_ENGINE": args.optimized})
+        cleanup.callback(stop_tree, gate)
         url = serve.base_url(args.port)
         serve.wait_healthy(url, 60, gate)
         race(url, "Say hello.", 16)  # warm-up, not saved
         args.out.parent.mkdir(parents=True, exist_ok=True)
         for p in PROMPTS:
             r = race(url, p, args.max_tokens)
+            if args.optimized == "vllm-eagle":
+                r["tokens"] = None  # vLLM does not report per-token draft outcomes
             with open(args.out, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **r}) + "\n")
+                fh.write(json.dumps({"timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **r, "optimized_engine": args.optimized}) + "\n")
             print(f"baseline {r['baseline_tokens_per_second']:.1f} tok/s, ours {r['optimized_tokens_per_second']:.1f} tok/s, "
                   f"identical={r['identical']}, {r['tokens']}", flush=True)
         if args.hold:
@@ -89,12 +110,7 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        if gate:
-            stop_tree(gate)
-        if opt:
-            stop_tree(opt)
-        if vllm:
-            serve.stop(8000, vllm)
+        cleanup.close()
     return 0
 
 

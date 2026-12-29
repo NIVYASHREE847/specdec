@@ -17,16 +17,24 @@
 <p id="notice" role="status" aria-live="polite"></p>
 <div class="panels">
 <section class="panel" id="baseline"><h2>Plain vLLM</h2><p class="state" role="status">Ready · port 8000</p><div class="answer" tabindex="0" aria-label="Baseline answer"></div><div class="stats"></div></section>
-<section class="panel" id="optimized"><h2>Optimized</h2><p class="state" role="status">Ready · port 8001</p><div class="answer" tabindex="0" aria-label="Optimized answer"></div><div class="stats"></div><p class="legend"><span class="accepted">Underlined: drafted &amp; accepted</span> · <span class="target">Dotted: target correction / bonus</span> · <span class="rejected">Struck out: rejected draft</span>. Plain text means annotations were not supplied or did not match the answer.</p><details><summary>Rejected drafts (not part of the answer)</summary><div class="drafts"></div></details></section>
+<section class="panel" id="optimized"><h2>Optimized</h2><p class="state" role="status">Ready · port 8001</p><div class="answer" tabindex="0" aria-label="Optimized answer"></div><div class="stats"></div><p id="engine-note" class="note" hidden>vLLM EAGLE does not supply accepted/rejected token data.</p><p class="legend" hidden><span class="accepted">Underlined: drafted &amp; accepted</span> · <span class="target">Dotted: target correction / bonus</span> · <span class="rejected">Struck out: rejected draft</span>. Plain text means annotations were not supplied or did not match the answer.</p><details hidden><summary>Rejected drafts (not part of the answer)</summary><div class="drafts"></div></details></section>
 </div>
 <div class="comparison" role="status" aria-live="polite"><p id="speedup">Speedup: —</p><p id="difference">Text comparison: —</p></div>
-<p class="note">Live estimate uses text chunks per second, not exact tokens. Final tokens/s uses the server’s usage count divided by total request time. Acceptance = accepted drafts / (accepted + rejected drafts) observed in annotations; target tokens are excluded.</p>
+<p class="note">Live tokens/s = exact token count sent by the server so far / time since the request. Final tokens/s uses the server’s usage count divided by total request time. Acceptance = accepted drafts / (accepted + rejected drafts) observed in annotations; target tokens are excluded.</p>
 </main>
 <script>
 'use strict';
 const $ = selector => document.querySelector(selector);
 const sides = ['baseline', 'optimized'];
-let state, controller;
+let state, controller, engine;
+function setEngine(name) {
+  engine=name;
+  const eagle=name==='vllm-eagle';
+  $('#optimized h2').textContent=eagle?'Our draft head in vLLM (EAGLE)':'Our PyTorch tree server';
+  $('.legend').hidden=eagle;
+  $('#optimized details').hidden=eagle;
+  $('#engine-note').hidden=!eagle;
+}
 const labels = {output_tokens:'Output tokens',rate:'Tokens/s',ttft_s:'TTFT (ms)',tpot_s:'TPOT (ms)',acceptance:'Draft acceptance'};
 function reset() {
   state = {};
@@ -62,16 +70,18 @@ function compare() {
   $('#difference').textContent='Text comparison: different. First difference at character '+(i+1)+': baseline '+(i<x.length?JSON.stringify(x.slice(i,i+40).join('')):'[end of answer]')+'; optimized '+(i<y.length?JSON.stringify(y.slice(i,i+40).join('')):'[end of answer]');
 }
 function receive(event) {
+  if(event.optimized_engine) setEngine(event.optimized_engine);
   if(!sides.includes(event.side)) return;
   const side=event.side,s=state[side],panel=$('#'+side),status=panel.querySelector('.state');
+  if(s.finished) return;
   if(event.type==='token') {
     s.text+=event.text;
     const answer=panel.querySelector('.answer');
-    if(side==='optimized' && event.specdec?.length && event.specdec.map(x=>x.text).join('')===event.text) {
+    if(side==='optimized' && engine==='tree' && event.specdec?.length && event.specdec.map(x=>x.text).join('')===event.text) {
       for(const part of event.specdec) append(answer,part.text,part.accepted?'accepted':'target');
     } else append(answer,event.text);
-    if(side==='optimized' && event.rejected) for(const text of event.rejected) {append($('.drafts'),text,'rejected');append($('.drafts'),' ');}
-    if(event.live_estimate!==null) value(side,'rate',event.live_estimate.toFixed(1)+' · live estimate');
+    if(side==='optimized' && engine==='tree' && event.rejected) for(const text of event.rejected) {append($('.drafts'),text,'rejected');append($('.drafts'),' ');}
+    if(event.live_tokens_per_second) value(side,'rate',event.live_tokens_per_second.toFixed(1)+' · live');
     status.textContent='Streaming'; answer.scrollTop=answer.scrollHeight;
   } else if(event.type==='stats') {
     s.finished=true;s.stats=event;status.textContent='Finished · exact usage';
@@ -79,7 +89,10 @@ function receive(event) {
     for(const key of ['ttft_s','tpot_s']) value(side,key,event[key]===null?'—':(event[key]*1000).toFixed(1));
     value(side,'acceptance',event.acceptance===null?'—':(100*event.acceptance).toFixed(1)+'%'); compare();
   } else if(event.type==='error') {
-    s.finished=true;status.textContent='Failed: '+event.message;status.classList.add('error');value(side,'rate','—');
+    s.finished=true;
+    $('#speedup').textContent='Speedup: unavailable (backend failure)';
+    $('#difference').textContent='Text comparison: unavailable (incomplete answer)';
+    status.textContent='Failed: '+event.message;status.classList.add('error');value(side,'rate','—');
   }
 }
 $('#stop').addEventListener('click',()=>controller?.abort());
@@ -104,5 +117,6 @@ $('#race').addEventListener('submit',async event=>{
   } finally {controller=null;$('#start').disabled=false;$('#stop').disabled=true;}
 });
 reset();
+fetch('/api/config').then(r=>{if(!r.ok) throw new Error('config');return r.json();}).then(c=>setEngine(c.optimized_engine)).catch(()=>{if(!engine) $('#optimized h2').textContent='Optimized (engine unavailable)';});
 </script>
 </html>

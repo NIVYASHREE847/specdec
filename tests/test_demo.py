@@ -77,6 +77,8 @@ def backends():
                     while True:
                         await asyncio.sleep(.05)
                         yield ": waiting\n\n"
+                if mode == "slow":
+                    await asyncio.sleep(.1)
                 if mode == "error":
                     yield encode({"error": {"message": "deliberate midstream failure"}})
                     return
@@ -121,7 +123,7 @@ def test_both_succeed_and_concurrent(monkeypatch, backends):
     for payload in seen:
         assert payload["temperature"] == 0
         assert payload["model"] == "test-model"
-        assert payload["stream_options"] == {"include_usage": True}
+        assert payload["stream_options"] == {"include_usage": True, "continuous_usage_stats": True}
         assert payload["max_tokens"] == 16
     for side in ("baseline", "optimized"):
         stats, = terminal(events, side)
@@ -230,5 +232,108 @@ def test_html_is_local_and_uses_safe_text_insertion():
     assert not re.search(r"https?://|(?:src|href)\s*=\s*['\"]//", html, re.I)
     assert "innerHTML" not in html and "insertAdjacentHTML" not in html and "document.write" not in html
     assert "span.textContent=text" in html
-    assert "live estimate" in html and "exact_usage" in html
+    assert "live_tokens_per_second" in html and "exact_usage" in html
     assert "fetch('/api/race'" in html
+
+
+@pytest.mark.parametrize("first", ["baseline", "optimized"])
+@pytest.mark.parametrize("mode", ["ok", "error"])
+def test_eagle_engine_and_independent_completion(monkeypatch, backends, first, mode):
+    url, *_ = backends
+    monkeypatch.setenv("OPTIMIZED_ENGINE", "vllm-eagle")
+    urls = {side: url + ("/" + mode if side == first else "/slow")
+            for side in ("baseline", "optimized")}
+    with TestClient(configure(monkeypatch, **urls)) as client:
+        assert client.get("/api/config").json() == {"optimized_engine": "vllm-eagle"}
+        events = race(client)
+    ends = [e for e in events if e["type"] in ("stats", "error")]
+    assert [e["side"] for e in ends] == [first, "optimized" if first == "baseline" else "baseline"]
+    assert ends[0]["type"] == ("stats" if mode == "ok" else "error")
+    assert ends[1]["type"] == "stats"
+    for e in events:
+        assert e["optimized_engine"] == "vllm-eagle"
+        assert "live_tokens_per_second" not in e and "specdec" not in e and "rejected" not in e
+        if e["type"] == "stats":
+            assert e["acceptance"] is None
+            assert e["output_tokens"] == 7
+            assert e["tokens_per_second"] == pytest.approx(7 / e["e2e_s"])
+
+
+def test_page_handles_completion_orders_and_failures():
+    # Execute the real page script with a tiny DOM stub; no browser packages needed.
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable for page script test")
+    script = Path("demo/static/index.html").read_text(encoding="utf-8").split("<script>")[1].split("</script>")[0]
+    harness = r"""
+const assert = require('node:assert/strict');
+class Element {
+  constructor() { this.textContent='';this.dataset={};this.children=[];this.hidden=false;this.classList={add(){},remove(){}}; }
+  append(...items) { this.children.push(...items); }
+  querySelector(selector) { return element(selector, this); }
+  addEventListener() {}
+}
+const maps=new Map();
+function element(selector, parent='root') {
+  if(!maps.has(parent)) maps.set(parent,new Map());
+  const map=maps.get(parent);
+  if(!map.has(selector)) map.set(selector,new Element());
+  return map.get(selector);
+}
+global.document={querySelector:selector=>element(selector),createElement:()=>new Element()};
+global.fetch=()=>new Promise(()=>{});
+"""
+    checks = r"""
+for(const first of sides) for(const failed of [true,false]) {
+  reset();setEngine('vllm-eagle');
+  assert.equal($('.legend').hidden,true);
+  assert.equal($('#engine-note').hidden,false);
+  assert.match($('#optimized h2').textContent,/EAGLE/);
+  const other=sides.find(s=>s!==first);
+  const stats=side=>({type:'stats',side,output_tokens:7,tokens_per_second:14,exact_usage:true,ttft_s:.1,tpot_s:.1,acceptance:null});
+  receive({type:'token',side:first,text:'several tokens'});
+  assert.equal(state[first].stats,null);
+  receive(failed?{type:'error',side:first,message:'test failure'}:stats(first));
+  const status=$('#'+first).querySelector('.state').textContent;
+  receive({type:'token',side:other,text:'several tokens'});
+  receive(stats(other));
+  assert.equal($('#'+first).querySelector('.state').textContent,status);
+  assert.equal(state[other].stats.output_tokens,7);
+  if(failed) assert.match($('#speedup').textContent,/unavailable/);
+  else assert.match($('#speedup').textContent,/1.00/);
+  receive({type:'token',side:first,text:'late'});
+  assert.equal(state[first].text,'several tokens');
+}
+setEngine('tree');
+assert.equal($('.legend').hidden,false);
+assert.equal($('#engine-note').hidden,true);
+"""
+    subprocess.run([node, "-e", harness + script + checks], check=True, capture_output=True, text=True)
+
+
+def test_live_rate_uses_the_servers_token_count(monkeypatch):
+    app = FastAPI()
+
+    @app.post("/v1/chat/completions")
+    async def chat():
+        async def stream():
+            for total in (3, 8):  # chunks hold several tokens
+                await asyncio.sleep(.02)
+                body = {"choices": [{"delta": {"content": "x"}}], "usage": {"completion_tokens": total}}
+                yield "data: " + json.dumps(body) + "\n\n"
+            yield 'data: {"choices": [], "usage": {"completion_tokens": 8}}\n\ndata: [DONE]\n\n'
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    with live_server(app) as url, TestClient(configure(monkeypatch, baseline=url, optimized=url)) as client:
+        events = race(client)
+    for side in ("baseline", "optimized"):
+        chunks = [e for e in events if e["side"] == side and e["type"] == "token"]
+        final = next(e for e in events if e["side"] == side and e["type"] == "stats")
+        assert len(chunks) == 2 and all(e["live_tokens_per_second"] > 0 for e in chunks)
+        assert final["output_tokens"] == 8
+        # 8 tokens slightly before the end: the live rate can only be a little above the final one
+        assert chunks[-1]["live_tokens_per_second"] >= final["tokens_per_second"]

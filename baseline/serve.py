@@ -141,26 +141,26 @@ def start(cfg: ServeConfig, wait: bool = True, timeout: float = 900) -> subproce
             cmd, stdout=fh, stderr=subprocess.STDOUT, env=server_env(cfg, cc), cwd=REPO_ROOT,
             start_new_session=(os.name == "posix"),  # survive the notebook cell that started it
         )
-    pid_path(cfg.port).write_text(str(proc.pid))
-    info = gpu.gpu_info(cfg.gpu)
-    meta = {
-        **asdict(cfg),
-        "dtype_resolved": dtype,
-        "compute_capability": list(cc) if cc else None,
-        "gpu_name": info.name if info else None,
-        "gpu_total_mb": round(info.total_mb) if info else None,
-        "command": cmd,
-        "pid": proc.pid,
-        "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    }
-    meta_path(cfg.port).write_text(json.dumps(meta, indent=2))
-    if wait:
-        try:
+    try:
+        pid_path(cfg.port).write_text(str(proc.pid))
+        info = gpu.gpu_info(cfg.gpu)
+        meta = {
+            **asdict(cfg),
+            "dtype_resolved": dtype,
+            "compute_capability": list(cc) if cc else None,
+            "gpu_name": info.name if info else None,
+            "gpu_total_mb": round(info.total_mb) if info else None,
+            "command": cmd,
+            "pid": proc.pid,
+            "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        meta_path(cfg.port).write_text(json.dumps(meta, indent=2))
+        if wait:
             took = wait_healthy(url, timeout, proc, log)
-        except BaseException:  # also Ctrl+C: never leave a half-started server holding the GPU
-            stop(cfg.port, proc)
-            raise
-        print(f"vLLM healthy at {url} after {took:.0f}s (pid {proc.pid})")
+            print(f"vLLM healthy at {url} after {took:.0f}s (pid {proc.pid})")
+    except BaseException:  # includes metadata failures and Ctrl+C after spawning
+        stop(cfg.port, proc)
+        raise
     return proc
 
 

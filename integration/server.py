@@ -127,7 +127,8 @@ def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, ge
                              for i, t in enumerate(tokens)]
                     delta = {"content": "".join(p["text"] for p in parts), "specdec": parts,
                              "rejected": [tok.decode([t]) for t in rejected]}
-                    yield sse([{"index": 0, "delta": delta, "finish_reason": None}])
+                    yield sse([{"index": 0, "delta": delta, "finish_reason": None}],
+                              usage={"prompt_tokens": len(ids), "completion_tokens": count, "total_tokens": len(ids) + count})
                 reason = "length" if req.ignore_eos or detok.ids[-1] not in eos else "stop"
                 yield sse([{"index": 0, "delta": {}, "finish_reason": reason}])
                 yield sse([], usage={"prompt_tokens": len(ids), "completion_tokens": item, "total_tokens": len(ids) + item})
