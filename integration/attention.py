@@ -26,6 +26,8 @@ NAME = "specdec_tree"
 
 
 def _attention(module, q, k, v, attention_mask, **kwargs):
+    if q.shape[0] != 1:  # the kernels see one shared mask and no padding
+        raise ValueError("the tree decoder works on one text at a time (batch size 1)")
     tree_mask = getattr(attention_mask, "tree_mask", None)
     if tree_mask is None:  # first layer: the last M columns are the tree tokens themselves
         tree_mask = attention_mask.tree_mask = attention_mask[0, 0, :, -q.shape[2]:] == 0
@@ -44,7 +46,9 @@ def reads_int4(T: int, prompt_lens: torch.Tensor, window: int = GROUP) -> torch.
     """[B, T, T] bool: position t reads token s from INT4 (True) or FP16 (False).
 
     Same rule as QuantCache.compress when tokens arrive one at a time: a whole group moves to
-    INT4 once `window` newer tokens exist. The prompt itself is processed before any compression.
+    INT4 once `window` newer tokens exist. A decoding step that accepts several tokens compresses
+    only after the step, so a few tokens after a group boundary still see that group in FP16.
+    Training cannot know where steps end and ignores this small difference. The prompt itself is processed before any compression.
     """
     t = torch.arange(T, device=prompt_lens.device)
     group_end = (t // GROUP + 1) * GROUP

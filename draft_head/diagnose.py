@@ -40,8 +40,13 @@ def teacher_forced(target, head, ids: torch.Tensor, start: int):
     return int((want == got).sum()), len(want)
 
 
-def depth_counts(accepted, drafted, k: int):
-    """[(right, tried)] per depth. Draft d is tried only when drafts 1..d-1 were accepted."""
+def depth_counts(accepted, drafted, k: int, emitted=None):
+    """[(right, tried)] per depth. Draft d is tried only when drafts 1..d-1 were accepted.
+
+    A step that emits no extra token ended on an accepted end-of-text draft: later drafts were never judged.
+    """
+    if emitted is not None:
+        drafted = [a if e == a else n for a, n, e in zip(accepted, drafted, emitted)]
     return [(sum(a >= d for a in accepted), sum(a >= d - 1 and n >= d for a, n in zip(accepted, drafted)))
             for d in range(1, k + 1)]
 
@@ -85,11 +90,11 @@ def main(argv=None) -> int:
         for name, items in texts.items():
             pairs = [teacher_forced(target, head, ids, s) for ids, s in items]
             add(hd, name, "teacher_forced", 1, sum(a for a, _ in pairs), sum(b for _, b in pairs))
-        acc, drafted = [], []
+        acc, drafted, emitted = [], [], []
         for p in prompts:
             _, st = generate_with_head(target, head, p, args.max_tokens, k=args.k, eos_ids=eos)
-            acc += st.accepted; drafted += st.drafted
-        for d, (right, total) in enumerate(depth_counts(acc, drafted, args.k), 1):
+            acc += st.accepted; drafted += st.drafted; emitted += st.emitted
+        for d, (right, total) in enumerate(depth_counts(acc, drafted, args.k, emitted), 1):
             add(hd, "mt_bench_greedy", "chain", d, right, total)
     append_csv(args.out, FIELDS, rows)
     return 0

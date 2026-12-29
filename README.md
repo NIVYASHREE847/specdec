@@ -61,6 +61,8 @@ Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`)
 - Why drafts are rejected (`head_diagnosis.csv`): with true features the head picks the target's token
   58 % of the time on unseen UltraChat text and 53 % on MT-Bench answers. In real drafting the rate is
   49 % for the first draft, then 36 %, 29 %, 28 % and 22 %. FP32 and FP16 heads give the same rates.
+  The rates after the first draft are slightly too low: the script also counted drafts behind an accepted
+  end-of-text token (at most one step per prompt). Fixed since, new measurement pending.
 - Tree settings, tuned on MT-Bench prompts 40-47 at budget 16 (`tree_tuning.csv`): the adaptive tree with
   threshold 0.02 and depth 3 reaches 47.5 tok/s and tau 2.34, the fixed tree 44.8 and 2.25. This was the
   best of five settings on 8 prompts, so it still has to be confirmed on other prompts.

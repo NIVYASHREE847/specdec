@@ -49,6 +49,8 @@ def main(argv=None):
     prompts = [tok.apply_chat_template([{"role": "user", "content": p}],
                add_generation_prompt=True, return_tensors="pt")[0].cuda()
                for p in mt_bench_prompts()[args.first_prompt:args.first_prompt + args.num_prompts]]
+    if not prompts:
+        ap.error("--first-prompt is beyond the last prompt")
     eos = () if tok.eos_token_id is None else (tok.eos_token_id,)
     plain = [generate_plain(target, p, args.max_tokens, eos_ids=eos) for p in prompts]
     rows = []

@@ -58,8 +58,6 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.init and args.resume:
         ap.error("use --init for a new run or --resume for an old one, not both")
-    if args.start >= args.examples:
-        ap.error("--start must be below --examples")
 
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -72,6 +70,8 @@ def main(argv=None) -> int:
             if getattr(args, k) != ck["settings"][k]:
                 print(f"resume: using saved {k}={ck['settings'][k]} instead of {getattr(args, k)}")
             setattr(args, k, ck["settings"][k])
+    if args.start >= args.examples:
+        ap.error("--start must be below --examples")
     t0 = time.time()
     torch.manual_seed(0)
     dev = "cuda"
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
         if ck["cuda_rng"] is not None:
             torch.cuda.set_rng_state(ck["cuda_rng"])
         print(f"resumed at step {step}, example {idx}")
-    total = (args.examples - args.start) // args.batch_size
+    total = math.ceil((args.examples - args.start) / args.batch_size)
 
     def save():
         tmp = last.with_suffix(".tmp")
