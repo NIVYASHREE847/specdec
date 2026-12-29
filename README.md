@@ -18,8 +18,8 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 4 | Draft head: data, training, evaluation, export | trained on UltraChat examples 0-50,000 on a T4 (101 min); tau is low, see below |
 | 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive has higher tau than the fixed tree with fewer nodes, about equal speed, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
-| 7 | vLLM export and our own tree server | measured on a T4: the head in vLLM is 1.04x to 1.15x plain vLLM for one user, slower for 4 or more; tree server slower than vLLM, see below |
-| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s, our side is slower than plain vLLM; Docker setup not run |
+| 7 | vLLM export and our own tree server | measured on a T4: the head in vLLM is 1.04x to 1.15x plain vLLM for one user, slower for 4 or more users; 3B model up to 1.17x for one user and 1.15x for four; our tree engine is 1.47x to 1.61x plain vLLM for one user, see below |
+| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s using the old tree engine, which lost the race; not yet repeated with the new engine; Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) was trained and measured on a T4: no benefit over the
 same amount of normal training, see below.
@@ -107,6 +107,42 @@ The extra examples help, but reading the INT4 cache during training does not: on
 as good as the co-trained head. This is one training run per head on 16 prompts, so small differences mean
 little. The INT4 cache still changes most outputs and is slower than FP16 at this text length.
 
+### Phase 7 result: the fast tree engine against plain vLLM (Tesla T4, FP16, one user)
+
+`tree/fast.py` runs one whole step (draft the tree, verify it, accept) on the GPU as one recorded CUDA graph,
+so Python waits for the GPU once per step. Two later changes made the step shorter (`step_time.csv`, 8 nodes,
+depth 3, 1.5B model, Colab T4): drafting only from common words took it from 29.1 to 22.7 ms (8,192 words), our Triton
+kernel to 22.1 ms. The target always checks with the full vocabulary, so a rare word costs speed, not correctness.
+
+Same prompts, same session, up to 256 tokens, median of 5 runs, Qwen2.5-1.5B on Kaggle (`suite.csv`; 8 nodes, depth 4,
+8,192 words, PyTorch attention):
+
+| dataset | plain vLLM tok/s | tree engine tok/s | speedup | same text as vLLM |
+|---|---|---|---|---|
+| MT-Bench | 59.9 | 90.4 | 1.51x | 80 of 100 |
+| HumanEval | 59.4 | 95.8 | 1.61x | 100 of 100 |
+| GSM8K | 59.7 | 87.6 | 1.47x | 95 of 100 |
+
+A second race on Colab with the tuned tree (depth 3, 32,768 words, Triton kernel) gave 94.9, 101.1 and 91.2 tok/s
+(`colab_race_1.5b.csv`). Plain vLLM varied from 49 to 57 tok/s in that session, so its speedups (1.59x to 1.92x) are
+less certain. The session ended before the last vLLM pass; the numbers were copied from the notebook output.
+
+- The engine serves one request at a time. With several users plain vLLM has the higher total speed.
+- The T4 was at its power limit in these runs. vLLM ran at a lower clock (900-1,035 MHz) than our engine
+  (1,365-1,440 MHz), which is part of the measured difference.
+- The goal of 2-3x is not reached with the 1.5B model.
+
+Qwen2.5-3B, our head inside vLLM, benchmark prompts, tok/s per request (`vllm_3b.csv`):
+
+| batch size | plain vLLM | EAGLE k=1 | EAGLE k=2 |
+|---|---|---|---|
+| 1 | 35.5 | **41.6** (1.17x) | 41.0 (1.16x) |
+| 4 | 32.7 | **37.7** (1.15x) | 34.5 (1.05x) |
+| 16 | **28.0** | 26.7 | 24.2 |
+
+The first 3B race of the tree engine is in `bench/results/throttled/` and is not valid: the GPU cut its clock to about
+390 MHz while plain vLLM ran.
+
 ### Phase 7 result: our second head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs)
 
 Same job, same prompts (`baseline.csv`, `vllm_eagle.csv`), tok/s per request (total tok/s in brackets):
@@ -122,7 +158,7 @@ With one user our head is 1.07x plain vLLM. With 4 or 16 users plain vLLM is fas
 Benchmarks with natural answer endings (`suite.csv`): 20 prompts each, up to 256 tokens, one user, 5 runs.
 Tok/s, and how many of 100 answers equal plain vLLM's text:
 
-| dataset | plain vLLM | EAGLE k=2 | same text | adaptive tree server (PyTorch) | same text |
+| dataset | plain vLLM | EAGLE k=2 | same text | old tree server (PyTorch) | same text |
 |---|---|---|---|---|---|
 | MT-Bench | 57.3 | 60.2 (1.05x) | 90 | 43.0 (0.75x) | 85 |
 | HumanEval | 56.8 | 65.5 (1.15x) | 100 | 45.4 (0.80x) | 95 |
@@ -132,9 +168,9 @@ Tok/s, and how many of 100 answers equal plain vLLM's text:
   GPU did not drift. The T4 was at its power limit for most of the job, for all engines.
 - Output is therefore not identical on every prompt. The likely cause is FP16 rounding at near ties, as in
   Phase 3; it was not checked token by token for these runs.
-- The tree server is slower than vLLM because it runs on plain PyTorch, whose normal decoding reaches 33 tok/s.
+- The old tree server was slower than vLLM because it ran on plain PyTorch, whose normal decoding reaches 33 tok/s.
 - Demo with the real model (`demo_races.jsonl`, vLLM on GPU 0, tree server on GPU 1, 3 prompts, one race each): plain
-  vLLM 56-58 tok/s, ours 21-37 tok/s, 2 of 3 texts identical. Our side loses this race at the moment.
+  vLLM 56-58 tok/s, ours 21-37 tok/s with the old tree server, 2 of 3 texts identical.
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 
@@ -173,16 +209,19 @@ at a token where the top two FP16 logits are tied (gap 0.0000).
 ```
 common/        env_check.py (Phase 1), gpu.py (NVML memory sampler), metrics.py, hub.py (HF Hub save/restore)
 baseline/      serve.py (start/stop vLLM in background), client.py (streaming client), benchmark.py
-bench/         suite.py (MT-Bench, HumanEval, GSM8K: speed and output equality), prompts/baseline_prompts.jsonl (32 fixed prompts), results/*.csv|json
+bench/         suite.py (MT-Bench, HumanEval, GSM8K: speed and output equality), ties.py (are differing answers near-ties?), prompts/baseline_prompts.jsonl (32 fixed prompts), results/*.csv|json
 tests/         CPU-only unit tests + fake OpenAI server for an end-to-end benchmark test
 reference/     specdec.py (greedy + sampling), compare.py (T4 comparison with plain PyTorch)
-draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench), diagnose.py (where acceptance is lost)
-tree/          build.py (adaptive tree), masks.py, generate.py, compare.py (chain vs fixed vs adaptive)
+draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench), diagnose.py (where acceptance is lost), vocab.py (common words), slim.py
+tree/          build.py (adaptive tree), masks.py, generate.py, fast.py (engine as one CUDA graph), compare.py, step_time.py, profile_fast.py
 kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton), bench.py
 integration/   attention.py (Triton kernel + INT4 cache inside the model), export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)
 demo/ docker/  gateway and split-screen page; Compose, Prometheus, Grafana
+colab/         race.sh (tune and race against vLLM), check.sh (tie check, ablation), t4_check.ipynb
 kaggle_jobs/   submit.py (run the local code as a private Kaggle T4 job)
 ```
+
+The trained heads for the 1.5B and 3B models are on the branch `draft-heads`.
 
 ## Laptop (CPU) — unit tests
 
