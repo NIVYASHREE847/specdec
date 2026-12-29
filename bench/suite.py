@@ -9,7 +9,8 @@ Engines run one after another on the same GPU and get the same prompts:
 
 Answers end at the model's end-of-text token, like in real use. Reported speed = median of the
 measured runs. `identical_outputs` counts all measured runs against the first plain run. The plain row
-is therefore a control: it shows how often plain vLLM agrees with itself.
+is therefore a control: it shows how often plain vLLM agrees with itself. List vllm-plain a second time
+at the end of --engines to see whether the GPU got slower or faster during the job.
 """
 from __future__ import annotations
 
@@ -75,6 +76,15 @@ def measure(url, model, prompts, max_tokens, batch_size, warmup, runs):
         asyncio.run(one_run(url, model, prompts, max_tokens, batch_size))
     done = [asyncio.run(one_run(url, model, prompts, max_tokens, batch_size)) for _ in range(runs)]
     return [s for s, _ in done], [t for _, t in done]
+
+
+def gpu_state() -> str:
+    try:
+        return subprocess.run(["nvidia-smi", "-i", "0", "--format=csv,noheader",
+                               "--query-gpu=clocks.sm,temperature.gpu,power.draw,clocks_throttle_reasons.active"],
+                              capture_output=True, text=True, timeout=20).stdout.strip() or "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
 
 
 def start_tree(args, gpu_index: int = 0) -> subprocess.Popen:
@@ -155,6 +165,7 @@ def main(argv=None) -> int:
                                  **median_over_runs(stats), "output_tokens_per_run": stats[0]["output_tokens"],
                                  "identical_outputs": f"{same} of {len(ps) * args.runs}"})
                     r = rows[-1]
+                    print("gpu clock, temperature, power, throttle reasons:", gpu_state(), flush=True)
                     print(f"{engine} {name} bs={bs}: TPOT {r['tpot_ms']:.2f} ms, {r['tok_s_per_request']:.1f} tok/s, "
                           f"identical {r['identical_outputs']}", flush=True)
                     with open(args.texts, "a", encoding="utf-8") as fh:

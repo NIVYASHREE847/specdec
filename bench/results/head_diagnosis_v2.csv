@@ -1,0 +1,15 @@
+timestamp_utc,gpu_name,target,head_step,head_dtype,text,measure,depth,correct,total,rate
+2026-12-29T05:35:52Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,mt_bench_greedy,teacher_forced,1,5219,8617,0.606
+2026-12-29T05:36:00Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,ultrachat_heldout,teacher_forced,1,12228,18594,0.658
+2026-12-29T05:39:57Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,mt_bench_greedy,chain,1,2454,4349,0.564
+2026-12-29T05:39:57Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,mt_bench_greedy,chain,2,1097,2430,0.451
+2026-12-29T05:39:57Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,mt_bench_greedy,chain,3,422,1091,0.387
+2026-12-29T05:39:57Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,mt_bench_greedy,chain,4,152,417,0.365
+2026-12-29T05:39:57Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float32,mt_bench_greedy,chain,5,45,150,0.3
+2026-12-29T05:40:03Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,mt_bench_greedy,teacher_forced,1,5222,8617,0.606
+2026-12-29T05:40:10Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,ultrachat_heldout,teacher_forced,1,12229,18594,0.658
+2026-12-29T05:44:03Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,mt_bench_greedy,chain,1,2455,4348,0.565
+2026-12-29T05:44:03Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,mt_bench_greedy,chain,2,1098,2431,0.452
+2026-12-29T05:44:03Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,mt_bench_greedy,chain,3,422,1092,0.386
+2026-12-29T05:44:03Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,mt_bench_greedy,chain,4,151,417,0.362
+2026-12-29T05:44:03Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,10976,float16,mt_bench_greedy,chain,5,45,149,0.302

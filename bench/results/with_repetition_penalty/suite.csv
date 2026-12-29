@@ -1,0 +1,10 @@
+timestamp_utc,gpu_name,model,engine,settings,dataset,prompts,batch_size,max_tokens,warmup_runs,runs,ttft_ms,tpot_ms,e2e_ms,tok_s_per_request,throughput_tok_s,output_tokens_per_run,identical_outputs
+2026-12-29T04:21:19Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,mt_bench,20,1,256,1,5,54.589,20.139,5186.476,49.219,49.169,4371,100 of 100
+2026-12-29T04:31:40Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,humaneval,20,1,256,1,5,60.631,20.189,5206.85,49.16,49.128,5078,100 of 100
+2026-12-29T04:40:40Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,gsm8k,20,1,256,1,5,54.477,20.205,4971.892,49.152,49.126,4419,100 of 100
+2026-12-29T04:49:30Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-eagle,k=2,mt_bench,20,1,256,1,5,48.675,17.113,4168.097,57.535,58.254,4378,65 of 100
+2026-12-29T04:57:22Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-eagle,k=2,humaneval,20,1,256,1,5,49.53,14.992,3847.065,66.073,64.523,5078,90 of 100
+2026-12-29T05:04:59Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-eagle,k=2,gsm8k,20,1,256,1,5,48.773,17.072,4081.622,58.137,58.081,4419,90 of 100
+2026-12-29T05:14:14Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 16 --threshold 0.02 --max-depth 3,mt_bench,20,1,256,1,5,35.411,20.389,5003.063,48.909,48.11,4321,0 of 100
+2026-12-29T05:21:04Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 16 --threshold 0.02 --max-depth 3,humaneval,20,1,256,1,5,36.019,19.363,2906.179,51.411,50.796,3470,0 of 100
+2026-12-29T05:30:31Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 16 --threshold 0.02 --max-depth 3,gsm8k,20,1,256,1,5,35.161,21.177,5075.685,47.087,46.705,4408,0 of 100

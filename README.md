@@ -13,20 +13,25 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | Phase | Content | State |
 |---|---|---|
 | 1 | Repo skeleton, pinned requirements, environment check | checked on a T4 |
-| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | measured on a T4, see below |
+| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | being measured again, see below |
 | 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
 | 4 | Draft head: data, training, evaluation, export | trained on UltraChat examples 0-50,000 on a T4 (101 min); tau is low, see below |
 | 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive has higher tau than the fixed tree with fewer nodes, about equal speed, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
-| 7 | vLLM export and our own tree server | export runs in vLLM on a T4: 1.07x plain vLLM for one user, slower for 4 or more, see below; tree server not run on a GPU |
-| 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
+| 7 | vLLM export and our own tree server | export and tree server run on a T4; speed against plain vLLM is being measured again, see below |
+| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s, speed being measured again; Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) was trained and measured on a T4: no benefit over the
 same amount of normal training, see below.
-The MT-Bench / HumanEval / GSM8K runs (`bench/suite.py`) and the demo with the real model
-(`demo/run_real.py`) are written and tested with fake servers, not run on a GPU yet.
+The MT-Bench / HumanEval / GSM8K runs (`bench/suite.py`) and the demo with the real model (`demo/run_real.py`)
+ran on a T4 once, but with the repetition penalty problem described below. They are being repeated.
 
 ### Phase 2 result: plain vLLM 0.8.5 (Tesla T4, FP16, Qwen2.5-1.5B, median of 5 runs)
+
+**Superseded, new measurement running.** These vLLM runs were not plain greedy: vLLM silently applied the
+`repetition_penalty` of 1.1 from Qwen's `generation_config.json`, also at temperature 0. The PyTorch code did
+not, and the head was trained without it. Requests now send 1.0. The old files are in
+`bench/results/with_repetition_penalty/`.
 
 | batch size | TTFT ms | TPOT ms | tok/s per request | total tok/s | peak GPU memory | KV cache used |
 |---|---|---|---|---|---|---|
@@ -62,8 +67,9 @@ Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`)
 - Why drafts are rejected (`head_diagnosis.csv`): with true features the head picks the target's token
   58 % of the time on unseen UltraChat text and 53 % on MT-Bench answers. In real drafting the rate is
   49 % for the first draft, then 36 %, 29 %, 28 % and 22 %. FP32 and FP16 heads give the same rates.
-  The rates after the first draft are slightly too low: the script also counted drafts behind an accepted
-  end-of-text token (at most one step per prompt). Fixed since, new measurement pending.
+  The later rates of this first head are slightly too low: the script also counted drafts behind an accepted
+  end-of-text token. The corrected rates of the second head (`head_diagnosis_v2.csv`) are 56 %, 45 %, 39 %,
+  36 % and 30 %.
 - Tree settings, tuned on MT-Bench prompts 40-47 at budget 16 (`tree_tuning.csv`): the adaptive tree with
   threshold 0.02 and depth 3 reaches 47.5 tok/s and tau 2.34, the fixed tree 44.8 and 2.25. This was the
   best of five settings on 8 prompts, so it still has to be confirmed on other prompts.
@@ -105,6 +111,11 @@ as good as the co-trained head. This is one training run per head on 16 prompts,
 little. The INT4 cache still changes most outputs and is slower than FP16 at this text length.
 
 ### Phase 7 result: our first head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs, `vllm_eagle.csv`)
+
+**Superseded, new measurement running.** These vLLM runs were not plain greedy: vLLM silently applied the
+`repetition_penalty` of 1.1 from Qwen's `generation_config.json`, also at temperature 0. The PyTorch code did
+not, and the head was trained without it. Requests now send 1.0. The old files are in
+`bench/results/with_repetition_penalty/`.
 
 Same job, same prompts, tok/s per request (total tok/s in brackets):
 

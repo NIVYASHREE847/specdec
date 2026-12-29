@@ -40,6 +40,9 @@ def chat_payload(model: str, prompt: str, max_tokens: int, ignore_eos: bool = Tr
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
         "temperature": 0.0,  # greedy: output must be identical baseline vs optimized
+        # vLLM takes missing settings from the model's generation_config.json. Qwen2.5 sets 1.1 there,
+        # which changes the scores even at temperature 0, so the output would not be plain greedy.
+        "repetition_penalty": 1.0,
         "seed": 0,
         "stream": True,
         "stream_options": {"include_usage": True},
