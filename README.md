@@ -67,6 +67,10 @@ Trees on 8 MT-Bench prompts, PyTorch attention, median of 5 runs (`tree_v1.csv`)
   so no gain with short texts. With the INT4 cache: 40.1 tok/s, tau 2.08, 2 of 8 outputs identical.
 - The training loss was still falling when the examples ran out (`head_train_log_v1.csv`).
 
+Second version of the head: 110,000 more examples (`head_train_log_v2.csv`). On the same 80 prompts tau rose
+from 1.713 to 1.905 at k=3 and from 1.727 to 1.948 at k=5; 68 and 70 of 80 outputs are identical. The first
+draft is now accepted 56 % of the time, up from 49 %. The tree and vLLM tables here still use the first head.
+
 ### Phase 7 result: our first head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs, `vllm_eagle.csv`)
 
 Same job, same prompts, tok/s per request (total tok/s in brackets):

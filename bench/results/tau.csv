@@ -1,3 +1,5 @@
 timestamp_utc,gpu_name,dtype,target,head,head_step,method,k,prompts,max_tokens,tau,acceptance_rate,identical_outputs
 2026-12-28T20:43:27Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,last.pt,4915,chain,3,80,128,1.713,0.242,68 of 80
 2026-12-28T20:47:51Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,last.pt,4915,chain,5,80,128,1.727,0.149,70 of 80
+2026-12-29T02:13:11Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,last.pt,10976,chain,3,80,128,1.905,0.307,68 of 80
+2026-12-29T02:16:55Z,Tesla T4,float16,Qwen/Qwen2.5-1.5B-Instruct,last.pt,10976,chain,5,80,128,1.948,0.194,70 of 80
