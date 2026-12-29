@@ -11,3 +11,9 @@ timestamp_utc,gpu_name,model,engine,settings,dataset,prompts,batch_size,max_toke
 2026-12-29T08:14:19Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,mt_bench,20,1,256,1,5,54.112,17.288,4452.775,57.324,57.199,4307,100 of 100
 2026-12-29T08:20:26Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,humaneval,20,1,256,1,5,54.474,17.33,2683.105,56.882,56.801,3470,100 of 100
 2026-12-29T08:28:08Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,gsm8k,20,1,256,1,5,53.916,17.295,4263.66,57.216,57.254,4403,100 of 100
+2026-12-29T20:04:07Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,mt_bench,20,1,256,1,5,50.017,16.567,4268.372,59.868,59.719,4307,100 of 100
+2026-12-29T20:09:58Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,humaneval,20,1,256,1,5,51.112,16.608,2569.706,59.437,59.303,3470,100 of 100
+2026-12-29T20:17:21Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,gsm8k,20,1,256,1,5,50.222,16.592,4087.56,59.728,59.723,4403,100 of 100
+2026-12-29T20:22:33Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 8 --max-depth 4 --draft-vocab checkpoints/draft_vocab.pt --draft-vocab-size 8192,mt_bench,20,1,256,1,5,40.182,10.949,2770.685,90.392,88.187,4324,80 of 100
+2026-12-29T20:26:13Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 8 --max-depth 4 --draft-vocab checkpoints/draft_vocab.pt --draft-vocab-size 8192,humaneval,20,1,256,1,5,41.242,10.2,1623.485,95.781,94.915,3470,100 of 100
+2026-12-29T20:31:15Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 8 --max-depth 4 --draft-vocab checkpoints/draft_vocab.pt --draft-vocab-size 8192,gsm8k,20,1,256,1,5,40.134,11.228,2684.075,87.559,87.347,4403,95 of 100

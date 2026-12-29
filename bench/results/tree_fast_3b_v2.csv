@@ -1,0 +1,3 @@
+timestamp_utc,gpu_name,dtype,target,head,method,attention,kv,budget,widths,max_depth,frontier,draft_vocab,threshold,first_prompt,prompts,max_tokens,warmup_runs,runs,tau,average_nodes,tokens_s,identical_outputs
+2026-12-29T20:30:39Z,Tesla T4,torch.float16,Qwen/Qwen2.5-3B-Instruct,attached/last.pt,plain,sdpa,fp16,0,"[4, 2, 2, 1]",3,all,32768,0.02,48,16,128,2,5,1.0,0.0,25.651,80/80
+2026-12-29T20:34:13Z,Tesla T4,torch.float16,Qwen/Qwen2.5-3B-Instruct,attached/last.pt,fast,triton,fp16,8,"[4, 2, 2, 1]",3,all,32768,0.02,48,16,128,2,5,2.212,7.507,49.354,75/80

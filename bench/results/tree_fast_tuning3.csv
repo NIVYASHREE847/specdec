@@ -1,0 +1,7 @@
+timestamp_utc,gpu_name,dtype,target,head,method,attention,kv,budget,widths,max_depth,frontier,draft_vocab,threshold,first_prompt,prompts,max_tokens,warmup_runs,runs,tau,average_nodes,tokens_s,identical_outputs
+2026-12-29T19:25:04Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,triton,fp16,8,"[4, 2, 2, 1]",4,all,8192,0.02,40,8,128,2,5,2.363,7.97,96.29,30/40
+2026-12-29T19:26:25Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,triton,fp16,15,"[4, 2, 2, 1]",4,all,8192,0.02,40,8,128,2,5,2.484,13.765,91.177,30/40
+2026-12-29T19:28:36Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,triton,fp16,8,"[4, 2, 2, 1]",6,all,8192,0.02,40,8,128,2,5,2.357,7.974,87.686,30/40
+2026-12-29T19:30:03Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,triton,fp16,15,"[4, 2, 2, 1]",6,all,8192,0.02,40,8,128,2,5,2.496,13.939,83.715,30/40
+2026-12-29T19:32:07Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,triton,fp16,8,"[4, 2, 2, 1]",4,all,16384,0.02,40,8,128,2,5,2.419,7.929,96.619,30/40
+2026-12-29T19:33:26Z,Tesla T4,torch.float16,Qwen/Qwen2.5-1.5B-Instruct,attached/last.pt,fast,triton,fp16,15,"[4, 2, 2, 1]",4,all,16384,0.02,40,8,128,2,5,2.559,13.474,92.038,40/40
