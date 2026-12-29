@@ -1,0 +1,9 @@
+gpu_name,model,order,engine,settings,dataset,batch_size,tpot_ms,tok_s_per_request,identical_outputs
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,1,vllm-plain,,mt_bench,1,20.11,49.3,100 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,1,vllm-plain,,humaneval,1,17.32,56.9,100 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,1,vllm-plain,,gsm8k,1,17.27,57.3,100 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,2,tree,budget 8 depth 3 vocab 32768 kernel,mt_bench,1,10.41,94.9,85 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,2,tree,budget 8 depth 3 vocab 32768 kernel,humaneval,1,9.62,101.1,100 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,2,tree,budget 8 depth 3 vocab 32768 kernel,gsm8k,1,10.79,91.2,95 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,3,vllm-plain,,mt_bench,1,20.17,49.1,100 of 100
+Tesla T4 (Colab),Qwen/Qwen2.5-1.5B-Instruct,3,vllm-plain,,humaneval,1,20.25,48.7,100 of 100

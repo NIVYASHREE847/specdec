@@ -1,0 +1,18 @@
+gpu_name,method,attention,budget,max_depth,draft_vocab,first_prompt,prompts,tau,tokens_s,identical_outputs
+Tesla T4 (Colab),fast,triton,8,3,8192,40,8,2.299,100.570,35/40
+Tesla T4 (Colab),fast,triton,15,3,8192,40,8,2.454,95.228,30/40
+Tesla T4 (Colab),fast,triton,8,4,8192,40,8,2.363,96.015,30/40
+Tesla T4 (Colab),fast,triton,15,4,8192,40,8,2.484,90.728,30/40
+Tesla T4 (Colab),fast,triton,8,6,8192,40,8,2.357,87.535,30/40
+Tesla T4 (Colab),fast,triton,15,6,8192,40,8,2.496,83.021,30/40
+Tesla T4 (Colab),fast,triton,8,4,16384,40,8,2.419,96.349,30/40
+Tesla T4 (Colab),fast,triton,15,4,16384,40,8,2.559,91.535,40/40
+Tesla T4 (Colab),fast,triton,8,3,16384,40,8,2.374,99.223,30/40
+Tesla T4 (Colab),fast,triton,8,5,16384,40,8,2.396,90.765,35/40
+Tesla T4 (Colab),fast,triton,8,3,32768,40,8,2.460,99.949,40/40
+Tesla T4 (Colab),fast,triton,8,4,32768,40,8,2.509,96.061,30/40
+Tesla T4 (Colab),fast,triton,8,5,32768,40,8,2.496,90.480,35/40
+Tesla T4 (Colab),fast,triton,5,2,8192,40,8,2.143,97.526,35/40
+Tesla T4 (Colab),fast,triton,7,2,8192,40,8,2.204,98.171,35/40
+Tesla T4 (Colab),fast,triton,5,3,8192,40,8,2.171,94.140,35/40
+Tesla T4 (Colab),fast,triton,7,3,8192,40,8,2.278,93.223,30/40
