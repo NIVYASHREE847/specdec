@@ -22,7 +22,8 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 8 | Split-screen demo, Grafana, Docker Compose | tested with fake servers only; Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) is written and CPU-tested, not trained yet.
-Not written yet: the MT-Bench / HumanEval / GSM8K speed runs.
+The MT-Bench / HumanEval / GSM8K runs (`bench/suite.py`) and the demo with the real model
+(`demo/run_real.py`) are written and tested with fake servers, not run on a GPU yet.
 
 ### Phase 2 result: plain vLLM 0.8.5 (Tesla T4, FP16, Qwen2.5-1.5B, median of 5 runs)
 
@@ -123,7 +124,7 @@ at a token where the top two FP16 logits are tied (gap 0.0000).
 ```
 common/        env_check.py (Phase 1), gpu.py (NVML memory sampler), metrics.py, hub.py (HF Hub save/restore)
 baseline/      serve.py (start/stop vLLM in background), client.py (streaming client), benchmark.py
-bench/         prompts/baseline_prompts.jsonl (32 fixed prompts), results/*.csv|json
+bench/         suite.py (MT-Bench, HumanEval, GSM8K: speed and output equality), prompts/baseline_prompts.jsonl (32 fixed prompts), results/*.csv|json
 tests/         CPU-only unit tests + fake OpenAI server for an end-to-end benchmark test
 reference/     specdec.py (greedy + sampling), compare.py (T4 comparison with plain PyTorch)
 draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, eval.py (tau on MT-Bench), diagnose.py (where acceptance is lost)
