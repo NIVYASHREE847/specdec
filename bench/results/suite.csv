@@ -1,0 +1,13 @@
+timestamp_utc,gpu_name,model,engine,settings,dataset,prompts,batch_size,max_tokens,warmup_runs,runs,ttft_ms,tpot_ms,e2e_ms,tok_s_per_request,throughput_tok_s,output_tokens_per_run,identical_outputs
+2026-12-29T07:00:54Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,mt_bench,20,1,256,1,5,54.435,17.294,4457.996,57.255,57.149,4307,100 of 100
+2026-12-29T07:07:02Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,humaneval,20,1,256,1,5,54.974,17.345,2692.296,56.778,56.656,3470,100 of 100
+2026-12-29T07:14:43Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,gsm8k,20,1,256,1,5,54.189,17.308,4268.846,57.209,57.205,4403,100 of 100
+2026-12-29T07:23:47Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-eagle,k=2,mt_bench,20,1,256,1,5,57.213,16.465,4150.343,60.171,58.769,4321,90 of 100
+2026-12-29T07:29:08Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-eagle,k=2,humaneval,20,1,256,1,5,57.838,14.985,2393.961,65.535,64.679,3470,100 of 100
+2026-12-29T07:36:39Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-eagle,k=2,gsm8k,20,1,256,1,5,57.411,16.702,4041.091,59.281,58.93,4427,95 of 100
+2026-12-29T07:47:10Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 16 --threshold 0.02 --max-depth 3,mt_bench,20,1,256,1,5,41.26,23.183,5686.565,43.0,42.469,4321,85 of 100
+2026-12-29T07:54:53Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 16 --threshold 0.02 --max-depth 3,humaneval,20,1,256,1,5,41.377,21.908,3271.497,45.424,44.996,3470,95 of 100
+2026-12-29T08:05:39Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,tree,--budget 16 --threshold 0.02 --max-depth 3,gsm8k,20,1,256,1,5,41.203,24.049,5807.706,41.47,40.896,4408,95 of 100
+2026-12-29T08:14:19Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,mt_bench,20,1,256,1,5,54.112,17.288,4452.775,57.324,57.199,4307,100 of 100
+2026-12-29T08:20:26Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,humaneval,20,1,256,1,5,54.474,17.33,2683.105,56.882,56.801,3470,100 of 100
+2026-12-29T08:28:08Z,Tesla T4,Qwen/Qwen2.5-1.5B-Instruct,vllm-plain,,gsm8k,20,1,256,1,5,53.916,17.295,4263.66,57.216,57.254,4403,100 of 100

@@ -13,33 +13,30 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | Phase | Content | State |
 |---|---|---|
 | 1 | Repo skeleton, pinned requirements, environment check | checked on a T4 |
-| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | being measured again, see below |
+| 2 | vLLM baseline server + benchmark -> `bench/results/baseline.csv` | measured on a T4, see below |
 | 3 | Reference speculative decoding in PyTorch | measured on a T4, see below |
 | 4 | Draft head: data, training, evaluation, export | trained on UltraChat examples 0-50,000 on a T4 (101 min); tau is low, see below |
 | 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive has higher tau than the fixed tree with fewer nodes, about equal speed, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
-| 7 | vLLM export and our own tree server | export and tree server run on a T4; speed against plain vLLM is being measured again, see below |
-| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s, speed being measured again; Docker setup not run |
+| 7 | vLLM export and our own tree server | measured on a T4: the head in vLLM is 1.04x to 1.15x plain vLLM for one user, slower for 4 or more; tree server slower than vLLM, see below |
+| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s, our side is slower than plain vLLM; Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) was trained and measured on a T4: no benefit over the
 same amount of normal training, see below.
-The MT-Bench / HumanEval / GSM8K runs (`bench/suite.py`) and the demo with the real model (`demo/run_real.py`)
-ran on a T4 once, but with the repetition penalty problem described below. They are being repeated.
+The MT-Bench / HumanEval / GSM8K results (`bench/suite.py`) and the demo with the real model (`demo/run_real.py`)
+are under Phase 7.
 
 ### Phase 2 result: plain vLLM 0.8.5 (Tesla T4, FP16, Qwen2.5-1.5B, median of 5 runs)
 
-**Superseded, new measurement running.** These vLLM runs were not plain greedy: vLLM silently applied the
-`repetition_penalty` of 1.1 from Qwen's `generation_config.json`, also at temperature 0. The PyTorch code did
-not, and the head was trained without it. Requests now send 1.0. The old files are in
-`bench/results/with_repetition_penalty/`.
-
-| batch size | TTFT ms | TPOT ms | tok/s per request | total tok/s | peak GPU memory | KV cache used |
-|---|---|---|---|---|---|---|
-| 1 | 49.8 | 15.89 | 62.4 | 62.4 | 12263 MB | 0.1 % |
-| 4 | 96.5 | 16.65 | 59.0 | 235.9 | 12267 MB | 0.4 % |
-| 16 | 248.8 | 20.06 | 47.8 | 763.5 | 12955 MB | 1.7 % |
+| batch size | TTFT ms | TPOT ms | tok/s per request | total tok/s | peak GPU memory |
+|---|---|---|---|---|---|
+| 1 | 58.1 | 16.55 | 59.8 | 59.8 | 12263 MB |
+| 4 | 115.1 | 17.25 | 56.7 | 226.8 | 12263 MB |
+| 16 | 275.1 | 20.03 | 47.6 | 760.4 | 12911 MB |
 
 Peak memory is mostly vLLM's own reservation (`--gpu-memory-utilization 0.85`).
+Earlier vLLM runs in `bench/results/with_repetition_penalty/` are not valid as a greedy baseline: vLLM silently
+applied the `repetition_penalty` of 1.1 from Qwen's `generation_config.json`. Requests now send 1.0.
 
 ### Phases 4 and 5 result: trained head, first version (Tesla T4, FP16, batch size 1)
 
@@ -110,35 +107,34 @@ The extra examples help, but reading the INT4 cache during training does not: on
 as good as the co-trained head. This is one training run per head on 16 prompts, so small differences mean
 little. The INT4 cache still changes most outputs and is slower than FP16 at this text length.
 
-### Phase 7 result: our first head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs, `vllm_eagle.csv`)
+### Phase 7 result: our second head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs)
 
-**Superseded, new measurement running.** These vLLM runs were not plain greedy: vLLM silently applied the
-`repetition_penalty` of 1.1 from Qwen's `generation_config.json`, also at temperature 0. The PyTorch code did
-not, and the head was trained without it. Requests now send 1.0. The old files are in
-`bench/results/with_repetition_penalty/`.
-
-Same job, same prompts, tok/s per request (total tok/s in brackets):
-
-| batch size | plain vLLM | EAGLE k=2 | EAGLE k=3 | EAGLE k=4 |
-|---|---|---|---|---|
-| 1 | 61.8 (61.8) | 57.0 (57.0) | 50.4 (50.4) | 44.5 (44.5) |
-| 4 | 57.8 (231.1) | 46.5 (178.9) | 40.7 (156.2) | 33.3 (129.3) |
-| 16 | 45.4 (725.9) | 29.3 (425.9) | 25.3 (357.8) | 21.7 (309.0) |
-
-Speculative decoding is slower than plain vLLM in every case, and more so at larger batch sizes. At k=4
-vLLM's log shows 37,023 tokens from 22,907 steps, about 1.6 tokens per step. At batch size 1 a k=4 step
-therefore takes about 36 ms, against 16 ms for a plain step: drafting is expensive next to such a small target.
-Output equality inside vLLM has not been checked.
-
-Second head, same benchmark (`vllm_eagle_v2.csv`), tok/s per request (total tok/s in brackets):
+Same job, same prompts (`baseline.csv`, `vllm_eagle.csv`), tok/s per request (total tok/s in brackets):
 
 | batch size | plain vLLM | EAGLE k=1 | EAGLE k=2 | EAGLE k=3 |
 |---|---|---|---|---|
-| 1 | 61.2 (61.2) | **65.7 (65.7)** | 62.3 (62.3) | 55.9 (55.9) |
-| 4 | 57.6 (230.3) | 56.2 (212.1) | 51.1 (199.7) | 46.9 (178.1) |
-| 16 | 47.4 (757.1) | 35.9 (542.7) | 31.8 (461.8) | 27.6 (399.3) |
+| 1 | 59.8 (59.8) | 64.2 (64.2) | **64.3 (64.3)** | 59.6 (59.6) |
+| 4 | **56.7 (226.8)** | 54.8 (219.2) | 52.6 (205.2) | 48.3 (184.7) |
+| 16 | **47.6 (760.4)** | 37.9 (568.5) | 35.7 (509.9) | 32.0 (450.6) |
 
-With one user, k=1 is 1.07x plain vLLM. With 4 or 16 users plain vLLM is still faster.
+With one user our head is 1.07x plain vLLM. With 4 or 16 users plain vLLM is faster.
+
+Benchmarks with natural answer endings (`suite.csv`): 20 prompts each, up to 256 tokens, one user, 5 runs.
+Tok/s, and how many of 100 answers equal plain vLLM's text:
+
+| dataset | plain vLLM | EAGLE k=2 | same text | adaptive tree server (PyTorch) | same text |
+|---|---|---|---|---|---|
+| MT-Bench | 57.3 | 60.2 (1.05x) | 90 | 43.0 (0.75x) | 85 |
+| HumanEval | 56.8 | 65.5 (1.15x) | 100 | 45.4 (0.80x) | 95 |
+| GSM8K | 57.2 | 59.3 (1.04x) | 95 | 41.5 (0.72x) | 95 |
+
+- Plain vLLM was measured again at the end of the job and gave the same speed and the same text, so the
+  GPU did not drift. The T4 was at its power limit for most of the job, for all engines.
+- Output is therefore not identical on every prompt. The likely cause is FP16 rounding at near ties, as in
+  Phase 3; it was not checked token by token for these runs.
+- The tree server is slower than vLLM because it runs on plain PyTorch, whose normal decoding reaches 33 tok/s.
+- Demo with the real model (`demo_races.jsonl`, vLLM on GPU 0, tree server on GPU 1, 3 prompts, one race each): plain
+  vLLM 56-58 tok/s, ours 21-37 tok/s, 2 of 3 texts identical. Our side loses this race at the moment.
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 
