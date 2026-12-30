@@ -17,7 +17,11 @@ jobs:
       - name: Create a one-time Grafana password
         run: p=$(openssl rand -hex 16); echo "::add-mask::$p"; echo "GRAFANA_ADMIN_PASSWORD=$p" >> "$GITHUB_ENV"
       - name: Start the stack
-        run: docker compose $FILES up -d --build
+        run: |
+          docker compose $FILES up -d --build --quiet-pull > up.txt 2>&1 && rc=0 || rc=$?
+          tail -n 40 up.txt
+          [ $rc = 0 ] || echo "::error title=compose up::$(tail -n 12 up.txt | tr '\n' ';' | cut -c1-3000)"
+          exit $rc
       - name: Check page, races, Prometheus and Grafana
         run: |
           python3 docker/check_stack.py 2>&1 | tee check.txt; rc=${PIPESTATUS[0]}
@@ -25,8 +29,9 @@ jobs:
           exit $rc
       - name: Report container state on failure
         if: failure()
-        run: echo "::error title=containers::$( (docker compose $FILES ps -a; docker compose $FILES logs --tail 15) 2>&1 | tr '\n' ';' | tail -c 3500)"
+        run: echo "::error title=containers::$( (docker compose $FILES ps -a --format '{{.Service}} {{.Status}}'; docker compose $FILES logs --no-log-prefix --tail 12 baseline optimized gateway) 2>&1 | tr '\n' ';' | cut -c1-3500)"
   gpu-image:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip gpu image]')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
