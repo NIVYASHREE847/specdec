@@ -34,7 +34,7 @@ All measured on Tesla T4 GPUs in FP16; details and limits are in the sections be
 |---|---|---|
 | 1. Draft head trained on hidden states | yes, for one user | 1.04x to 1.15x plain vLLM inside vLLM (1.5B); slower than plain vLLM for 4 or more users |
 | 2. Confidence-adaptive tree | yes, in tokens per pass; speed about equal to a fixed tree | tau 2.36 against 2.22 at 8 nodes; 47.7 against 48.3 tok/s |
-| 3a. Triton tree-attention kernel | yes, a little | 90.6 to 94.3 tok/s in the fast engine; one attention call is 1.8x to 5.3x faster than PyTorch |
+| 3a. Triton tree-attention kernel | yes, a little | 90.6 to 94.3 tok/s in the fast engine; one attention call is 1.7x to 5.3x faster than PyTorch |
 | 3b. INT4 KV cache | saves memory, not time | 2.7x to 3.6x smaller; slower than FP16 and changes most outputs |
 | 4. Co-training on the INT4 cache | no | same tau as the control head |
 | All of 1 and 2 in one CUDA graph (fast engine) | yes, the largest gain | **1.47x to 1.61x plain vLLM**, one user, 1.5B |
