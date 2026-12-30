@@ -1,0 +1,7 @@
+method,attention,kv,budget,max_depth,draft_vocab,threshold,first_prompt,prompts,max_tokens,warmup_runs,runs,tau,average_nodes,tokens_s,identical_outputs
+plain,sdpa,fp16,0,3,all,0.02,48,24,128,2,5,1.0,0.0,29.346,120/120
+adaptive,sdpa,fp16,8,3,all,0.02,48,24,128,2,5,2.363,7.524,43.228,110/120
+fast-plain,graph,fp16,0,3,all,0.02,48,24,128,2,5,1.0,0.0,53.105,110/120
+fast,graph,fp16,8,3,all,0.02,48,24,128,2,5,2.353,7.612,75.458,110/120
+fast,graph,fp16,8,3,32768,0.02,48,24,128,2,5,2.316,7.743,90.594,115/120
+fast,triton,fp16,8,3,32768,0.02,48,24,128,2,5,2.321,7.742,94.266,110/120

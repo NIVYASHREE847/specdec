@@ -136,6 +136,18 @@ less certain. The session ended before the last vLLM pass; the numbers were copi
   (1,365-1,440 MHz), which is part of the measured difference.
 - The goal of 2-3x is not reached with the 1.5B model.
 
+What each engine part adds (`tree_fast_heldout.csv`, 1.5B, Colab T4, 24 prompts not used for tuning, one user, 128 tokens,
+copied from the notebook output; plain vLLM was not part of this run):
+
+| engine | tokens per target pass | tok/s |
+|---|---|---|
+| plain PyTorch | 1.00 | 29.3 |
+| old adaptive tree | 2.36 | 43.2 |
+| recorded CUDA graph, no drafting | 1.00 | 53.1 |
+| graph + adaptive tree | 2.35 | 75.5 |
+| + drafts from 32,768 common words | 2.32 | 90.6 |
+| + Triton kernel | 2.32 | **94.3** |
+
 Qwen2.5-3B, our head inside vLLM, benchmark prompts, tok/s per request (`vllm_3b.csv`):
 
 | batch size | plain vLLM | EAGLE k=1 | EAGLE k=2 |
@@ -144,8 +156,20 @@ Qwen2.5-3B, our head inside vLLM, benchmark prompts, tok/s per request (`vllm_3b
 | 4 | 32.7 | **37.7** (1.15x) | 34.5 (1.05x) |
 | 16 | **28.0** | 26.7 | 24.2 |
 
-The first 3B race of the tree engine is in `bench/results/throttled/` and is not valid: the GPU cut its clock to about
-390 MHz while plain vLLM ran.
+3B tree engine against plain vLLM (`suite_3b_power_capped.csv`; 8 nodes, depth 3, 32,768 words, Triton kernel), Kaggle T4,
+each engine measured twice in the order vLLM, tree, vLLM, tree:
+
+| dataset | plain vLLM tok/s (both passes) | tree engine tok/s (both passes) | ratio in this session | same text as vLLM |
+|---|---|---|---|---|
+| MT-Bench | 24.5, 24.4 | 50.8, 50.8 | 2.07x | 85 of 100 |
+| HumanEval | 24.5, 24.5 | 53.3, 53.3 | 2.18x | 80 of 100 |
+| GSM8K | 24.5, 24.4 | 48.8, 48.7 | 1.99x | 90 of 100 |
+
+**Do not quote about 2x as the general speedup.** The T4 was at its power cap: it ran at 465-510 MHz under plain vLLM and
+at 1,260-1,365 MHz under our engine. The ratio repeats, but it describes a power-limited card. In another session plain
+vLLM reached 35.5 tok/s on other prompts (table above); against that the tree engine would be about 1.4x to 1.5x, which
+is a comparison across sessions and prompts, not a measured race. An earlier 3B race with the same problem
+(390 MHz) is in `bench/results/throttled/`.
 
 ### Phase 7 result: our second head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs)
 
