@@ -48,11 +48,13 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
-    from huggingface_hub import hf_hub_download
     from safetensors.torch import save_file
 
-    state = torch.load(hf_hub_download(args.eagle, "pytorch_model.bin"), map_location="cpu", weights_only=True)
-    config = json.loads(Path(hf_hub_download(args.eagle, "config.json")).read_text())
+    from common.fetch import fetch
+
+    folder = Path(fetch(args.eagle, patterns=["config.json", "pytorch_model.bin"]))  # retries broken downloads
+    state = torch.load(folder / "pytorch_model.bin", map_location="cpu", weights_only=True)
+    config = json.loads((folder / "config.json").read_text())
     tensors, cfg = convert(state, read_tensor(args.target, "lm_head.weight"), config)
     args.out.mkdir(parents=True, exist_ok=True)
     save_file({k: v.half() for k, v in tensors.items()}, args.out / "model.safetensors", metadata={"format": "pt"})

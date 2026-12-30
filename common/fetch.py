@@ -8,18 +8,20 @@ off. Without the package, huggingface_hub uses plain HTTPS and continues partial
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 
 PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model"]
 
 
-def fetch(repo: str, attempts: int = 5, wait: float = 10) -> str:
+def fetch(repo: str, attempts: int = 5, wait: float = 10, patterns: list[str] = PATTERNS) -> str:
+    os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "60")  # seconds; the default of 10 broke a Kaggle job
     from huggingface_hub import snapshot_download
 
     for n in range(1, attempts + 1):
         try:
-            return snapshot_download(repo, allow_patterns=PATTERNS)
+            return snapshot_download(repo, allow_patterns=patterns)
         except Exception as e:  # last failure is raised, never hidden
             print(f"{repo}: attempt {n}/{attempts} failed: {type(e).__name__}: {str(e)[:300]}", flush=True)
             if n == attempts:

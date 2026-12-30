@@ -19,7 +19,7 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive has higher tau than the fixed tree with fewer nodes, about equal speed, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
 | 7 | vLLM export and our own tree server | measured on a T4: the head in vLLM is 1.04x to 1.15x plain vLLM for one user, slower for 4 or more users; 3B model up to 1.17x for one user and 1.15x for four; our tree engine is 1.47x to 1.61x plain vLLM for one user, see below |
-| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s: the fast tree engine won all 3 races (1.41x to 1.69x); Docker setup not run |
+| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s: the fast tree engine won all 3 races (1.41x to 1.69x); Docker stack and Grafana checked on GitHub Actions with fake model servers, GPU image builds and imports there; not run in Docker with a real model |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) was trained and measured on a T4: no benefit over the
 same amount of normal training, see below.
@@ -239,6 +239,25 @@ Target Qwen2.5-1.5B, draft Qwen2.5-0.5B, compared with plain **PyTorch**, not vL
 This is slower than plain decoding: one draft token costs about 26 ms and a full target pass
 31 ms. The one-layer draft head is meant to remove that cost. The one differing prompt changes
 at a token where the top two FP16 logits are tied (gap 0.0000).
+
+## Docker and Grafana
+
+`.github/workflows/docker.yml` runs on GitHub's free machines, which have no GPU:
+
+- **stack:** starts the Compose stack with the real gateway, Prometheus and Grafana. The two model servers are replaced by
+  `tests/fake_server.py`. `docker/check_stack.py` opens the page, runs 3 races and asks Grafana for the token, TTFT and TPOT
+  panels. The draft acceptance panel is not checked, because the fake servers report no drafts.
+- **gpu-image:** builds the GPU image and imports torch, triton, vLLM and our server.
+
+On a machine with two NVIDIA GPUs, Docker and the NVIDIA Container Toolkit, with the draft head in `checkpoints/head/last.pt`:
+
+```
+export GRAFANA_ADMIN_PASSWORD=choose-your-own
+docker compose -f docker/docker-compose.yml up --build    # page: localhost:8080, Grafana: localhost:3000
+```
+
+For the shortlist of common words, create `checkpoints/draft_vocab.pt` with `python -m draft_head.vocab` and set
+`TREE_ARGS="--budget 8 --max-depth 3 --attention kernel --draft-vocab checkpoints/draft_vocab.pt --draft-vocab-size 32768"`.
 
 ## Layout
 
