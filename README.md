@@ -19,7 +19,7 @@ Goal: 2–3x faster than plain vLLM with identical greedy (temperature 0) output
 | 5 | Adaptive draft tree and tree mask | measured on a T4: adaptive has higher tau than the fixed tree with fewer nodes, about equal speed, see below |
 | 6 | Triton kernels (tree attention, INT4 KV cache) | match the PyTorch reference on a T4 and measured there, see below |
 | 7 | vLLM export and our own tree server | measured on a T4: the head in vLLM is 1.04x to 1.15x plain vLLM for one user, slower for 4 or more users; 3B model up to 1.17x for one user and 1.15x for four; our tree engine is 1.47x to 1.61x plain vLLM for one user, see below |
-| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s using the old tree engine, which lost the race; not yet repeated with the new engine; Docker setup not run |
+| 8 | Split-screen demo, Grafana, Docker Compose | ran with the real model on two T4s: the fast tree engine won all 3 races (1.41x to 1.69x); Docker setup not run |
 
 Co-training on the INT4 cache (`draft_head.train --kv int4`) was trained and measured on a T4: no benefit over the
 same amount of normal training, see below.
@@ -199,6 +199,14 @@ Tok/s, and how many of 100 answers equal plain vLLM's text:
 - The old tree server was slower than vLLM because it ran on plain PyTorch, whose normal decoding reaches 33 tok/s.
 - Demo with the real model (`demo_races.jsonl`, vLLM on GPU 0, tree server on GPU 1, 3 prompts, one race each): plain
   vLLM 56-58 tok/s, ours 21-37 tok/s with the old tree server, 2 of 3 texts identical.
+- The same demo with the fast engine (`demo_races_fast.jsonl`, one race per prompt): plain vLLM 62.6-62.7 tok/s, ours
+  88.3, 105.9 and 94.0 tok/s (1.41x, 1.69x, 1.50x), 3 of 3 texts identical. To repeat it on two T4s, with the demo page
+  kept open on port 8080:
+
+  ```
+  python -m draft_head.vocab --target Qwen/Qwen2.5-1.5B-Instruct --out checkpoints/draft_vocab.pt
+  python -m demo.run_real --hold --head head_1.5b.pt --tree-args='--budget 8 --max-depth 3 --draft-vocab checkpoints/draft_vocab.pt --draft-vocab-size 32768 --attention kernel'
+  ```
 
 ### Phase 6 result: one attention call, milliseconds (Tesla T4, 16 tree tokens, median of 5 runs)
 
