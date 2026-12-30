@@ -47,7 +47,8 @@ def create_app() -> FastAPI:
 
     @app.get("/")
     async def index():
-        return FileResponse(Path(__file__).parent / "static" / "index.html")
+        return FileResponse(Path(__file__).parent / "static" / "index.html",
+                            headers={"Cache-Control": "no-cache"})  # a changed page must show at once
 
     @app.get("/api/config")
     async def config():
