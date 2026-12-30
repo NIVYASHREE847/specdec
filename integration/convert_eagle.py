@@ -50,13 +50,18 @@ def main(argv=None) -> int:
 
     from safetensors.torch import save_file
 
-    from common.fetch import fetch
+    from huggingface_hub import HfApi, hf_hub_download, hf_hub_url
 
-    folder = Path(fetch(args.eagle, patterns=["config.json", "pytorch_model.bin"]))  # retries broken downloads
-    state = torch.load(folder / "pytorch_model.bin", map_location="cpu", weights_only=True)
-    config = json.loads((folder / "config.json").read_text())
-    tensors, cfg = convert(state, read_tensor(args.target, "lm_head.weight"), config)
+    from common.fetch import fetch_in_parts
+
+    info = HfApi().get_paths_info(args.eagle, "pytorch_model.bin")[0]
     args.out.mkdir(parents=True, exist_ok=True)
+    raw = args.out / "download.tmp"
+    fetch_in_parts(hf_hub_url(args.eagle, "pytorch_model.bin"), raw, info.size, info.lfs.sha256)
+    state = torch.load(raw, map_location="cpu", weights_only=True)
+    raw.unlink()
+    config = json.loads(Path(hf_hub_download(args.eagle, "config.json")).read_text())
+    tensors, cfg = convert(state, read_tensor(args.target, "lm_head.weight"), config)
     save_file({k: v.half() for k, v in tensors.items()}, args.out / "model.safetensors", metadata={"format": "pt"})
     (args.out / "config.json").write_text(json.dumps(cfg, indent=2))
     print(f"wrote {args.out}")

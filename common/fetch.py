@@ -29,6 +29,35 @@ def fetch(repo: str, attempts: int = 5, wait: float = 10, patterns: list[str] = 
             time.sleep(wait * n)
 
 
+def fetch_in_parts(url: str, path, size: int, sha256: str, part: int = 16 << 20, attempts: int = 6, wait: float = 3):
+    """Download one large file in small requests, for a connection that keeps breaking at the same place."""
+    import hashlib
+
+    import httpx
+
+    digest = hashlib.sha256()
+    with httpx.Client(follow_redirects=True, timeout=60) as client, open(path, "wb") as out:
+        for start in range(0, size, part):
+            end = min(start + part, size) - 1
+            for n in range(1, attempts + 1):
+                try:
+                    r = client.get(url, headers={"Range": f"bytes={start}-{end}"})
+                    r.raise_for_status()
+                    if r.status_code != 206 or len(r.content) != end - start + 1:
+                        raise httpx.HTTPError(f"status {r.status_code}, {len(r.content)} bytes")
+                    break
+                except httpx.HTTPError as e:
+                    print(f"bytes {start}-{end}: attempt {n}/{attempts} failed: {type(e).__name__}: {e}", flush=True)
+                    if n == attempts:
+                        raise
+                    time.sleep(wait * n)
+            out.write(r.content)
+            digest.update(r.content)
+    if digest.hexdigest() != sha256:
+        raise ValueError(f"wrong checksum for {url}")
+    return path
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
