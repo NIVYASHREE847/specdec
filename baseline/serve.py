@@ -42,6 +42,7 @@ class ServeConfig:
     max_model_len: int = 4096
     gpu_memory_utilization: float = 0.85
     seed: int = 0
+    tensor_parallel: int = 1  # split the model over this many GPUs, starting at `gpu`
     enable_prefix_caching: bool = False  # off: repeated prompts must not get free prefill
     extra_args: list[str] = field(default_factory=list)
 
@@ -83,12 +84,16 @@ def build_command(cfg: ServeConfig, dtype: str) -> list[str]:
         "--disable-log-requests",
         "--enable-prefix-caching" if cfg.enable_prefix_caching else "--no-enable-prefix-caching",
     ]
+    if cfg.tensor_parallel > 1:
+        cmd += ["--tensor-parallel-size", str(cfg.tensor_parallel)]
     return cmd + list(cfg.extra_args)
 
 
 def server_env(cfg: ServeConfig, cc: tuple[int, int] | None, base: dict | None = None) -> dict:
     env = dict(os.environ if base is None else base)
-    env["CUDA_VISIBLE_DEVICES"] = str(cfg.gpu)
+    env["CUDA_VISIBLE_DEVICES"] = ",".join(str(cfg.gpu + i) for i in range(cfg.tensor_parallel))
+    if cfg.tensor_parallel > 1:
+        env.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
     env.setdefault("TOKENIZERS_PARALLELISM", "false")
     if cc is not None and cc < (8, 0):
         # vLLM's V1 engine needs compute capability >= 8.0. T4 is 7.5 -> use the V0 engine.

@@ -25,7 +25,7 @@ services:
       dockerfile: docker/Dockerfile
       target: gpu
     # Needs a trained draft head in checkpoints/head/last.pt (mounted read-only below).
-    command: ["python", "-m", "integration.server", "--host", "0.0.0.0", "--port", "8001"]
+    command: python -m integration.server --host 0.0.0.0 --port 8001 ${TREE_ARGS:---budget 8 --max-depth 3 --attention kernel}
     ports: ["127.0.0.1:8001:8001"]
     environment:
       MODEL: ${MODEL:-Qwen/Qwen2.5-1.5B-Instruct}

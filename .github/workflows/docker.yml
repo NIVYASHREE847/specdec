@@ -1,0 +1,42 @@
+name: docker
+on:
+  push:
+    branches: [phases-3-8, main]
+    paths: ["docker/**", "demo/**", "baseline/**", "common/**", "requirements-gpu.lock.txt", "tests/fake_server.py", ".github/workflows/docker.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FILES: -f docker/docker-compose.yml -f docker/docker-compose.ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a one-time Grafana password
+        run: p=$(openssl rand -hex 16); echo "::add-mask::$p"; echo "GRAFANA_ADMIN_PASSWORD=$p" >> "$GITHUB_ENV"
+      - name: Start the stack
+        run: docker compose $FILES up -d --build
+      - name: Check page, races, Prometheus and Grafana
+        run: |
+          python3 docker/check_stack.py 2>&1 | tee check.txt; rc=${PIPESTATUS[0]}
+          echo "::notice title=stack::$(tr '\n' ';' < check.txt | cut -c1-3500)"
+          exit $rc
+      - name: Report container state on failure
+        if: failure()
+        run: echo "::error title=containers::$( (docker compose $FILES ps -a; docker compose $FILES logs --tail 15) 2>&1 | tr '\n' ';' | tail -c 3500)"
+  gpu-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache; df -h /
+      - name: Build the GPU image
+        run: docker build -f docker/Dockerfile --target gpu -t specdec-gpu .
+      - name: Import the pinned packages and our code (no GPU here)
+        run: |
+          docker run --rm specdec-gpu python -c "import torch, triton, vllm, integration.server; print('torch', torch.__version__, 'triton', triton.__version__, 'vllm', vllm.__version__)" 2>&1 | tee out.txt; rc=${PIPESTATUS[0]}
+          echo "::notice title=gpu-image::$(tail -n 3 out.txt | tr '\n' ';')"
+          exit $rc

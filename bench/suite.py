@@ -118,7 +118,8 @@ def main(argv=None) -> int:
     ap.add_argument("--engines", nargs="+", default=["vllm-plain", "vllm-eagle", "tree"], choices=["vllm-plain", "vllm-eagle", "tree"])
     ap.add_argument("--head", type=Path)
     ap.add_argument("--head-vllm", type=Path)
-    ap.add_argument("--k", type=int, default=2)
+    ap.add_argument("--k", type=int, nargs="+", default=[2], help="several values: vllm-eagle runs once for each")
+    ap.add_argument("--tensor-parallel", type=int, default=1, help="GPUs that vLLM splits the model over")
     ap.add_argument("--tree-args", default="--budget 16 --threshold 0.02 --max-depth 3")
     ap.add_argument("--datasets", nargs="+", default=list(DATASETS), choices=list(DATASETS))
     ap.add_argument("--num-prompts", type=int, default=20)
@@ -140,16 +141,19 @@ def main(argv=None) -> int:
     prompts = {d: load_prompts(d, args.num_prompts) for d in args.datasets}
     info, url, reference = gpu.gpu_info(0), serve.base_url(args.port), {}
     args.texts.parent.mkdir(parents=True, exist_ok=True)
-    for engine in args.engines:
+    for engine, k in [(e, k) for e in args.engines for k in (args.k if e == "vllm-eagle" else [None])]:
         rows, settings = [], ""
         if engine == "tree":
             settings, proc = args.tree_args, start_tree(args)
         else:
             extra = []
             if engine == "vllm-eagle":
-                settings = f"k={args.k}"
-                extra = ["--speculative-config", json.dumps({"method": "eagle", "model": str(args.head_vllm), "num_speculative_tokens": args.k})]
-            proc = serve.start(serve.ServeConfig(model=args.model, port=args.port, extra_args=extra))
+                settings = f"k={k}"
+                extra = ["--speculative-config", json.dumps({"method": "eagle", "model": str(args.head_vllm), "num_speculative_tokens": k,
+                                                             **({"draft_tensor_parallel_size": 1} if args.tensor_parallel > 1 else {})})]
+            if args.tensor_parallel > 1:
+                settings = f"{settings} tensor_parallel={args.tensor_parallel}".strip()
+            proc = serve.start(serve.ServeConfig(model=args.model, port=args.port, tensor_parallel=args.tensor_parallel, extra_args=extra))
         try:
             for name, ps in prompts.items():
                 for bs in args.batch_sizes:
