@@ -58,6 +58,9 @@ def main(argv=None):
         end = [tok.eos_token_id]  # an answer that stopped earlier chose this token
         x, y = (tok(t, add_special_tokens=False)["input_ids"] + end for t in (a, b))
         pos = first_split(x, y)
+        if pos is None:  # different characters, same tokens: nothing to score
+            print(f"{name} {i}: different characters but the same tokens, not counted", flush=True)
+            continue
         logits = model(torch.tensor([head + x[:pos]], device="cuda"), logits_to_keep=1).logits[0, -1].float()
         top = logits.topk(2)
         rows.append(dict(engine=args.engine, dataset=name, index=i, token=pos, top2_gap=round(float(top.values[0] - top.values[1]), 4),

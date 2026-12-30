@@ -1,15 +1,17 @@
 # Used by .github/workflows/docker.yml on a machine without a GPU: the two model servers are replaced
 # by tests/fake_server.py. The gateway, Prometheus and Grafana are the real ones.
-x-fake: &fake
-  build: !reset null
-  image: python:3.11.9-slim-bookworm
-  volumes: !override ["../tests:/app/tests:ro"]
-  working_dir: /app
-  deploy: !reset null
 services:
   baseline:
-    <<: *fake
+    build: !reset null
+    deploy: !reset null
+    image: python:3.11.9-slim-bookworm
+    working_dir: /app
+    volumes: !override ["../tests:/app/tests:ro"]
     command: ["python", "-c", "from tests.fake_server import _Handler as H, ThreadingHTTPServer as S; H.token_delay_s = 0.016; S(('0.0.0.0', 8000), H).serve_forever()"]
   optimized:
-    <<: *fake
-    command: ["python", "-c", "from tests.fake_server import _Handler as H, ThreadingHTTPServer as S; H.token_delay_s = 0.010; S(('0.0.0.0', 8001), H).serve_forever()"]
+    build: !reset null
+    deploy: !reset null
+    image: python:3.11.9-slim-bookworm
+    working_dir: /app
+    volumes: !override ["../tests:/app/tests:ro"]
+    command: ["python", "-c", "from tests.fake_server import _Handler as H, ThreadingHTTPServer as S; H.token_delay_s = 0.01; S(('0.0.0.0', 8001), H).serve_forever()"]

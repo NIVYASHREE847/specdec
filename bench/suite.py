@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import shlex
 import os
 import signal
 import subprocess
@@ -58,6 +59,8 @@ def load_prompts(name: str, n: int) -> list[str]:
 
 async def one_run(url, model, prompts, max_tokens, batch_size, timeout=600):
     """Send all prompts, at most `batch_size` at a time. Returns (summary, texts)."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
     gate = asyncio.Semaphore(batch_size)
     limits = httpx.Limits(max_connections=batch_size + 4)
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10), limits=limits) as client:
@@ -90,7 +93,7 @@ def gpu_state() -> str:
 def start_tree(args, gpu_index: int = 0) -> subprocess.Popen:
     serve.LOG_DIR.mkdir(parents=True, exist_ok=True)
     log = serve.LOG_DIR / f"tree_{args.port}.log"
-    cmd = [sys.executable, "-m", "integration.server", "--head", str(args.head), "--port", str(args.port), *args.tree_args.split()]
+    cmd = [sys.executable, "-m", "integration.server", "--head", str(args.head), "--port", str(args.port), *shlex.split(args.tree_args)]
     with open(log, "w", encoding="utf-8") as fh:
         proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=serve.REPO_ROOT,
                                 env={**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu_index)}, start_new_session=os.name == "posix")
@@ -133,6 +136,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.engines[0] != "vllm-plain":
         ap.error("vllm-plain must come first: its text is the reference")
+    if min(args.batch_sizes) < 1:
+        ap.error("--batch-sizes must be positive")
     if "vllm-eagle" in args.engines and not args.head_vllm:
         ap.error("vllm-eagle needs --head-vllm")
     if "tree" in args.engines and not args.head:

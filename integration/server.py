@@ -61,6 +61,10 @@ def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, ge
     run_tree = generate or (lambda ids, n, **kw: generate_with_tree(target, head, ids, n, **kw, **tree_options))
     gpu = asyncio.Lock()
     device = next(target.parameters()).device
+    # The model may have several end tokens (Qwen: <|im_end|> and <|endoftext|>); vLLM stops at each of them too.
+    ends = getattr(getattr(target, "generation_config", None), "eos_token_id", None)
+    ends = tok.eos_token_id if ends is None else ends
+    ends = tuple(ends) if isinstance(ends, (list, tuple)) else (ends,)
 
     @app.get("/health")
     async def health():
@@ -83,7 +87,7 @@ def create_app(target, head, tok, model_name: str, max_model_len: int = 4096, ge
         ids = tok.apply_chat_template(req.messages, add_generation_prompt=True, return_tensors="pt")[0].to(device)
         if len(ids) + req.max_tokens > max_model_len:
             raise HTTPException(400, f"prompt ({len(ids)}) + max_tokens ({req.max_tokens}) exceeds {max_model_len}")
-        eos = () if req.ignore_eos else (tok.eos_token_id,)
+        eos = () if req.ignore_eos else ends
         rid = "chatcmpl-" + uuid.uuid4().hex
 
         async def stream():
@@ -160,6 +164,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.engine == "fast" and args.kv == "int4":
         ap.error("the INT4 cache needs --engine reference")
+    if args.engine != "fast" and (args.draft_vocab or args.draft_vocab_size is not None):
+        ap.error("--draft-vocab needs --engine fast")
+    if args.draft_vocab_size is not None and (not args.draft_vocab or args.draft_vocab_size < 1):
+        ap.error("--draft-vocab-size must be positive and needs --draft-vocab")
 
     import uvicorn
     from transformers import AutoModelForCausalLM, AutoTokenizer
