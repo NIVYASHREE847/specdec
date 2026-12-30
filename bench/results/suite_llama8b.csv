@@ -1,0 +1,13 @@
+timestamp_utc,gpu_name,model,engine,settings,dataset,prompts,batch_size,max_tokens,warmup_runs,runs,ttft_ms,tpot_ms,e2e_ms,tok_s_per_request,throughput_tok_s,output_tokens_per_run,identical_outputs
+2026-12-30T04:34:28Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2,mt_bench,5,1,128,1,5,130.93,49.489,6412.677,19.96,19.109,640,25 of 25
+2026-12-30T04:37:55Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2,humaneval,5,1,128,1,5,145.943,53.933,6995.488,18.298,18.454,640,25 of 25
+2026-12-30T04:41:24Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2,gsm8k,5,1,128,1,5,131.981,54.105,7005.198,18.272,18.338,640,25 of 25
+2026-12-30T05:37:17Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2,mt_bench,5,1,128,1,5,119.48,46.731,6056.667,21.134,21.239,640,25 of 25
+2026-12-30T05:40:08Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2,humaneval,5,1,128,1,5,128.212,44.134,5740.579,22.297,22.389,640,25 of 25
+2026-12-30T05:42:59Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2,gsm8k,5,1,128,1,5,113.946,44.0,5715.743,22.394,22.531,640,25 of 25
+2026-12-30T06:06:36Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2 --gpu-memory-utilization 0.7 --max-model-len 2048 --max-num-seqs 16,mt_bench,5,1,128,1,5,116.244,41.094,5335.167,23.992,23.817,640,25 of 25
+2026-12-30T06:10:09Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2 --gpu-memory-utilization 0.7 --max-model-len 2048 --max-num-seqs 16,humaneval,5,1,128,1,5,144.583,52.397,6809.918,18.796,18.907,640,25 of 25
+2026-12-30T06:13:30Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-plain,tensor_parallel=2 --gpu-memory-utilization 0.7 --max-model-len 2048 --max-num-seqs 16,gsm8k,5,1,128,1,5,133.27,50.724,6566.924,19.492,19.321,640,25 of 25
+2026-12-30T06:16:50Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-eagle,k=2 tensor_parallel=2 --gpu-memory-utilization 0.7 --max-model-len 2048 --max-num-seqs 16,mt_bench,5,1,128,1,5,91.523,27.219,3548.873,36.068,35.392,640,15 of 25
+2026-12-30T06:18:28Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-eagle,k=2 tensor_parallel=2 --gpu-memory-utilization 0.7 --max-model-len 2048 --max-num-seqs 16,humaneval,5,1,128,1,5,97.917,23.724,3136.506,40.81,39.348,640,25 of 25
+2026-12-30T06:20:10Z,Tesla T4,unsloth/Meta-Llama-3.1-8B-Instruct,vllm-eagle,k=2 tensor_parallel=2 --gpu-memory-utilization 0.7 --max-model-len 2048 --max-num-seqs 16,gsm8k,5,1,128,1,5,89.533,25.524,3332.834,38.406,37.881,640,25 of 25

@@ -39,6 +39,7 @@ All measured on Tesla T4 GPUs in FP16; details and limits are in the sections be
 | 4. Co-training on the INT4 cache | no | same tau as the control head |
 | All of 1 and 2 in one CUDA graph (fast engine) | yes, the largest gain | **1.47x to 1.61x plain vLLM**, one user, 1.5B |
 
+With Llama 3.1 8B, a public EAGLE head in vLLM gave about 1.5x to 1.8x on two T4s (small test, not our head).
 The goal of 2-3x was not reached, and identical output holds only up to FP16 ties.
 
 ### Phase 2 result: plain vLLM 0.8.5 (Tesla T4, FP16, Qwen2.5-1.5B, median of 5 runs)
@@ -185,6 +186,23 @@ at 1,260-1,365 MHz under our engine. The ratio repeats, but it describes a power
 vLLM reached 35.5 tok/s on other prompts (table above); against that the tree engine would be about 1.4x to 1.5x, which
 is a comparison across sessions and prompts, not a measured race. An earlier 3B race with the same problem
 (390 MHz) is in `bench/results/throttled/`.
+
+### Llama 3.1 8B result: EAGLE inside vLLM on two T4s (FP16, one user)
+
+This uses vLLM's own EAGLE support with the **public head** `yuhuili/EAGLE-LLaMA3.1-Instruct-8B` (converted by
+`integration/convert_eagle.py`) and the open copy `unsloth/Meta-Llama-3.1-8B-Instruct`. It is **not** our trained head, our
+tree or our kernels. The model is split over two T4s. 5 prompts per dataset, 128 tokens, k=2, median of 5 runs
+(`suite_llama8b.csv`). Plain vLLM ran in three sessions with the same prompts, EAGLE in the last one:
+
+| dataset | plain vLLM tok/s, three sessions | EAGLE tok/s | against the same session | against the fastest plain session | same text |
+|---|---|---|---|---|---|
+| MT-Bench | 20.0, 21.1, 24.0 | 36.1 | 1.50x | **1.50x** | 15 of 25 |
+| HumanEval | 18.3, 22.3, 18.8 | 40.8 | 2.17x | **1.83x** | 25 of 25 |
+| GSM8K | 18.3, 22.4, 19.5 | 38.4 | 1.97x | **1.72x** | 25 of 25 |
+
+Quote the **bold** column. In the last session the first GPU was power-limited to 390-510 MHz under plain vLLM and ran at
+1,140-1,425 MHz under EAGLE, so the same-session ratio is too high. The bold ratio compares different sessions (the last one
+also used a lower memory limit), so it is an indication and not a clean race. The test is small. A clean result still needs an A100 or L40S.
 
 ### Phase 7 result: our second head inside vLLM 0.8.5 (Tesla T4, FP16, median of 5 runs)
 
