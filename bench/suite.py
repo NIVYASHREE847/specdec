@@ -124,6 +124,7 @@ def main(argv=None) -> int:
     ap.add_argument("--k", type=int, nargs="+", default=[2], help="several values: vllm-eagle runs once for each")
     ap.add_argument("--tensor-parallel", type=int, default=1, help="GPUs that vLLM splits the model over")
     ap.add_argument("--tree-args", default="--budget 16 --threshold 0.02 --max-depth 3")
+    ap.add_argument("--vllm-args", default="", help="extra flags for every vLLM server, plain and EAGLE alike; they win over ours")
     ap.add_argument("--datasets", nargs="+", default=list(DATASETS), choices=list(DATASETS))
     ap.add_argument("--num-prompts", type=int, default=20)
     ap.add_argument("--max-tokens", type=int, default=256)
@@ -158,7 +159,9 @@ def main(argv=None) -> int:
                                                              **({"draft_tensor_parallel_size": 1} if args.tensor_parallel > 1 else {})})]
             if args.tensor_parallel > 1:
                 settings = f"{settings} tensor_parallel={args.tensor_parallel}".strip()
-            proc = serve.start(serve.ServeConfig(model=args.model, port=args.port, tensor_parallel=args.tensor_parallel, extra_args=extra))
+            settings = f"{settings} {args.vllm_args}".strip()
+            proc = serve.start(serve.ServeConfig(model=args.model, port=args.port, tensor_parallel=args.tensor_parallel,
+                                                 extra_args=[*shlex.split(args.vllm_args), *extra]))
         try:
             for name, ps in prompts.items():
                 for bs in args.batch_sizes:
