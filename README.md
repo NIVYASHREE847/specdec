@@ -273,6 +273,21 @@ This is slower than plain decoding: one draft token costs about 26 ms and a full
 31 ms. The one-layer draft head is meant to remove that cost. The one differing prompt changes
 at a token where the top two FP16 logits are tied (gap 0.0000).
 
+## StudyLocal: study tutor on top of the engine
+
+`tutor/` is a small maths and Python tutor page. It has three modes (hint, steps, explain), shows which course page was given to
+the model, recalculates plain sums in the answer, and lets students wait in a queue because the engine serves one at a time.
+Questions and answers are not written to disk or to a log by the tutor. **State: tested on a laptop with a fake model only.
+Answer quality, safety and speed with the real model are not measured yet.**
+
+```bash
+python -m integration.server --head checkpoints/head/last.pt --port 8001   # GPU: our tree server
+python -m uvicorn tutor.app:app --port 8090                                # page: http://127.0.0.1:8090
+```
+
+Course pages are the `##` sections in `tutor/course/*.md`; add a file to add pages. Set `TUTOR_CODE` to require an access code.
+The arithmetic check covers number-only sums, not the method, algebra or code.
+
 ## Docker and Grafana
 
 `.github/workflows/docker.yml` runs on GitHub's free machines, which have no GPU:
@@ -304,6 +319,7 @@ draft_head/    data.py, model.py, loss.py, train.py (resumable), generate.py, ev
 tree/          build.py (adaptive tree), masks.py, generate.py, fast.py (engine as one CUDA graph), compare.py, step_time.py, profile_fast.py
 kernels/       quant.py (INT4 KV), reference.py (PyTorch), tree_attention.py (Triton), bench.py
 integration/   attention.py (Triton kernel + INT4 cache inside the model), export_vllm.py (head -> vLLM EAGLE format), server.py (tree server, port 8001)
+tutor/         StudyLocal study tutor: page, course pages, arithmetic check
 demo/ docker/  gateway and split-screen page; Compose, Prometheus, Grafana
 colab/         race.sh (tune and race against vLLM), check.sh (tie check, ablation), t4_check.ipynb
 kaggle_jobs/   submit.py (run the local code as a private Kaggle T4 job)

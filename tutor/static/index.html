@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyLocal</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f9;--panel:#fff;--ink:#16222f;--muted:#516171;--line:#ccd5de;--blue:#1f58b8;--you:#e4edfb;--warn:#8a4b00;--bad:#96282a;--good:#17603a}
+@media(prefers-color-scheme:dark){:root{--bg:#121920;--panel:#1b2530;--ink:#eff4f8;--muted:#b3c2d1;--line:#435262;--blue:#2e6bd3;--you:#22354f;--warn:#ffc77d;--bad:#ffaeae;--good:#93e0b2}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:19px/1.5 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:18px 20px 40px}h1{font-size:28px;margin:0}header p{margin:2px 0 12px;color:var(--muted)}
+textarea,input,button,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px}textarea{width:100%;height:84px;resize:vertical}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary{background:var(--blue);color:#fff;font-weight:650}:focus-visible{outline:3px solid #d69b00;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0;align-items:center}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:12px 0}.you{background:var(--you)}.label{font-size:15px;color:var(--muted);margin:0 0 4px}.text{white-space:pre-wrap;overflow-wrap:anywhere}.text pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;white-space:pre;font-size:16px;margin:6px 0}
+.foot{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:15px;color:var(--muted)}.foot p{margin:3px 0}.bad{color:var(--bad);font-weight:600}.good{color:var(--good)}.warn{color:var(--warn)}details{font-size:16px}details div{white-space:pre-wrap;padding:6px 0}[hidden]{display:none!important}
+</style>
+<main>
+<header><h1>StudyLocal</h1><p>Maths and Python tutor on your college's own GPU. Start with a hint, then ask for the steps.</p></header>
+<div id="log" aria-live="polite"></div>
+<form id="form">
+<label for="question">Your question</label>
+<textarea id="question" maxlength="2000" required placeholder="For example: Solve 3x + 5 = 20"></textarea>
+<div class="row"><button class="primary" data-mode="hint">Give me a hint</button><button data-mode="steps">Show the steps</button><button data-mode="explain">Explain the idea</button><button type="button" id="stop" hidden>Stop</button><button type="button" id="clear">New chat</button></div>
+<div class="row" id="coderow" hidden><label for="code">Access code</label><input id="code" type="password" autocomplete="off"></div>
+</form>
+<p class="label">AI-written answers can be wrong. Check important answers with your teacher. This chat is not saved: it disappears when you close this tab. Do not type personal details.</p>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+let controller=null,history=[];
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function show(box,text){ // text only, never HTML; ``` blocks become code boxes
+  box.textContent='';
+  text.split('```').forEach((part,i)=>{if(i%2){box.append(el('pre','',part.replace(/^\w*\n/,'').trimEnd()));}else if(part)box.append(document.createTextNode(i?part.replace(/^\n/,''):part));});
+}
+const names={hint:'Hint',steps:'Steps',explain:'Explanation'};
+async function ask(question,mode){
+  if(controller)return;
+  controller=new AbortController();
+  for(const b of document.querySelectorAll('button[data-mode]'))b.disabled=true;$('#stop').hidden=false;
+  const you=el('div','card you');you.append(el('p','label','You'),el('div','text',question));
+  const card=el('div','card'),label=el('p','label',names[mode]+' · AI-written'),box=el('div','text','…'),foot=el('div','foot');
+  card.append(label,box,foot);$('#log').append(you,card);card.scrollIntoView({block:'nearest'});
+  let text='',done=null;
+  const fail=m=>{foot.prepend(el('p','bad',m));if(!text)box.textContent='';};
+  try{
+    const r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json','X-Tutor-Code':encodeURIComponent($('#code').value)},body:JSON.stringify({question,mode,history}),signal:controller.signal});
+    if(!r.ok){let m='The tutor is not available ('+r.status+').';try{const d=(await r.json()).detail;if(typeof d==='string')m=d;}catch{}throw new Error(m);}
+    const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='';
+    for(;;){
+      const {done:end,value}=await reader.read();if(end)break;
+      buffer+=decoder.decode(value,{stream:true});let i;
+      while((i=buffer.indexOf('\n\n'))>=0){
+        const e=JSON.parse(buffer.slice(6,i));buffer=buffer.slice(i+2);
+        if(e.type==='source'){
+          if(e.title){const d=el('details');d.append(el('summary','','Course page given to the tutor: '+e.title+' ('+e.file+')'),el('div','',e.text));foot.append(d);}
+          else foot.append(el('p','warn','No matching course page. This answer comes from the AI model alone.'));
+        }else if(e.type==='queue'){box.textContent='Waiting: '+e.ahead+(e.ahead===1?' student':' students')+' before you…';}
+        else if(e.type==='text'){text+=e.text;show(box,text);}
+        else if(e.type==='error')throw new Error(e.message);
+        else if(e.type==='done')done=e;
+      }
+    }
+    if(!done)throw new Error('The answer broke off. Please try again.');
+    if(done.cut_off)foot.append(el('p','warn','The answer reached the length limit and may be incomplete.'));
+    const a=done.arithmetic;
+    for(const w of a.wrong)foot.append(el('p','bad','Check this sum: '+w.sum+' (calculator says '+w.expected+')'));
+    if(a.checked&&!a.wrong.length)foot.append(el('p','good',a.checked+(a.checked===1?' sum':' sums')+' recalculated: correct. The method itself is not checked.'));
+    foot.append(el('p','',done.tokens+' tokens in '+done.seconds+' s · '+done.tokens_per_second+' tokens/s'));
+    history=[...history,{role:'user',content:question},{role:'assistant',content:text.slice(0,4000)}].filter(t=>t.content.trim()).slice(-4);
+    if(mode==='hint'){const b=el('button','','Still stuck? Show the steps');b.type='button';b.onclick=()=>{b.remove();ask(question,'steps');};foot.append(b);}
+    $('#question').value='';
+  }catch(e){fail(e.name==='AbortError'?'Stopped.':e.message);}
+  finally{controller=null;for(const b of document.querySelectorAll('button[data-mode]'))b.disabled=false;$('#stop').hidden=true;card.scrollIntoView({block:'nearest'});}
+}
+$('#form').addEventListener('submit',e=>{e.preventDefault();const q=$('#question').value.trim();if(q)ask(q,e.submitter?.dataset.mode||'hint');});
+$('#stop').onclick=()=>controller?.abort();
+$('#clear').onclick=()=>{controller?.abort();history=[];$('#log').textContent='';$('#question').focus();};
+fetch('/api/config').then(r=>r.json()).then(c=>{$('#coderow').hidden=!c.needs_code;}).catch(()=>{});
+</script>
+</html>
