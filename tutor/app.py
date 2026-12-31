@@ -124,6 +124,11 @@ def create_app(index: Index | None = None) -> FastAPI:
             def sse(event):
                 return "data: " + json.dumps(event) + "\n\n"
 
+            # Checked again here: many requests can pass the first check before any of them joins the list.
+            # There is no await between this check and the append, so the limit holds.
+            if len(waiting) >= MAX_WAITING:
+                yield sse({"type": "error", "message": "Too many students are waiting. Please try again in a minute.", "kind": "Full"})
+                return
             ticket = object()
             waiting.append(ticket)
             turn = asyncio.ensure_future(gpu.acquire())

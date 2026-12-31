@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import time
 
 import httpx
 import pytest
@@ -30,10 +31,35 @@ def test_course_page(question, title):
 @pytest.mark.parametrize("text, checked, wrong", [
     ("18 / 3 = 6, then 6 * 2 = 12", 2, []), ("3 × 4 = 13", 1, ["12"]), ("10 / 4 = 2", 1, ["2.5"]), ("100 / 3 = 33.33", 1, []),
     ("1,200 + 300 = 1,500", 1, []), ("(4 + 2) * 3 = 18", 1, []), ("2x + 3 = 7", 0, []), ("x + 2 * 3 = 9", 0, []), ("5 - 2 = 3x", 0, []),
-    ("5 + 5 = 10 + 2", 0, []), ("2^3 + 1 = 9", 0, []), ("4 / 0 = 0", 0, []), ("no sums", 0, [])])
+    ("5 + 5 = 10 + 2", 0, []), ("2^3 + 1 = 9", 0, []), ("4 / 0 = 0", 0, []), ("no sums", 0, []),
+    ("1. 20 - 5 = 15", 1, []), ("1) 20 - 5 = 16", 1, ["15"]), ("x - 2 * 3 = 9", 0, []), ("so -3 + 5 = 2", 1, []), ("(4 + 2 = 6)", 1, []),
+    ("= 15, 3 + 4 = 8", 1, ["7"]), ("5 + 5 = 10 + 2 = 12", 0, []), ("a2 + 3 = 5", 0, []), ("2 ^ 3 + 1 = 9", 0, []),
+    ("9" * 90 + " * " + "9" * 90 + " / 0.1 = 1", 1, ["1e+181"])])
 def test_arithmetic(text, checked, wrong):
     r = check(text)
     assert r["checked"] == checked and [w["expected"] for w in r["wrong"]] == wrong
+
+
+@pytest.mark.parametrize("text", ["1 + " * 3000 + "1", "1  +  1  " * 3000, "( " * 5000 + "1", "1 )" * 5000, "- " * 5000 + "1 =", "1 + " * 3000 + "1 = 2",
+                                  "1 + 1 = " * 1000, "9" * 5000 + " =", "x " * 5000 + "1"])
+def test_strange_text_cannot_hang_the_checker(text):
+    start = time.perf_counter()
+    check(text)
+    assert time.perf_counter() - start < 1
+
+
+def test_queue_limit_holds_for_simultaneous_requests(monkeypatch):
+    monkeypatch.setattr(tutor, "MAX_WAITING", 2)
+    b = Backend(delay=0.3)
+
+    async def many(url):
+        async with httpx.AsyncClient(timeout=20, trust_env=False) as c:
+            return await asyncio.gather(*(c.post(url + "/api/ask", json={"question": f"loop {i}"}) for i in range(10)))
+    with live(b.app) as backend, live(tutor.create_app()) as url:
+        monkeypatch.setenv("TUTOR_BACKEND", backend)
+        replies = asyncio.run(many(url))
+    refused = [r for r in replies if r.status_code == 503 or events(r.text)[-1].get("kind") == "Full"]
+    assert len(b.seen) == 10 - len(refused) and 2 <= len(b.seen) <= 3 and b.most == 1
 
 
 def test_the_course_pages_pass_their_own_check():
