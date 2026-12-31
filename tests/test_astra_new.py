@@ -453,6 +453,7 @@ def test_benchmark_speculative_config_forward_and_cleanup(monkeypatch, fail):
 def test_submit_attach_metadata_and_script(tmp_path, monkeypatch, attach):
     from kaggle_jobs import submit
     import ast
+    import posixpath
     captured = {}
     monkeypatch.setattr(submit, 'source_files', lambda: [])
     def push(cmd, **kw):
@@ -475,7 +476,7 @@ def test_submit_attach_metadata_and_script(tmp_path, monkeypatch, attach):
     for found_count in (0, 1, 2):
         links = []
         fake_os = SimpleNamespace(walk=lambda root: [(f'/input/{i}', [], ['last.pt']) for i in range(found_count)],
-            path=SimpleNamespace(join=lambda *p: '/'.join(p)), makedirs=lambda p: None,
+            path=posixpath, makedirs=lambda p: None,
             symlink=lambda *p: links.append(p))
         block = compile(ast.Module(body=[attach_if], type_ignores=[]), '<attach-only>', 'exec')
         env = {'os': fake_os, 'SRC': '/tmp/specdec'}
@@ -485,3 +486,9 @@ def test_submit_attach_metadata_and_script(tmp_path, monkeypatch, attach):
         else:
             exec(block, env)
             assert links == ([('/input/0/last.pt', '/tmp/specdec/attached/last.pt')] if attach else [])
+    if attach:  # a job that saved a converted head: the whole folder is linked
+        links = []
+        fake_os = SimpleNamespace(walk=lambda root: [('/input/0', ['eagle8b'], []), ('/input/0/eagle8b', [], ['config.json'])],
+            path=posixpath, makedirs=lambda p: None, symlink=lambda *p: links.append(p))
+        exec(block, {'os': fake_os, 'SRC': '/tmp/specdec'})
+        assert links == [('/input/0/eagle8b', '/tmp/specdec/attached/eagle8b')]
